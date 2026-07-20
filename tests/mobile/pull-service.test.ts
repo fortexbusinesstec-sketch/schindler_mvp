@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/db', () => ({ db: {} }))
 
-import { pullChanges } from '@/lib/mobile/sync/pull-service'
+import { pullChanges, type PullDatabase } from '@/lib/mobile/sync/pull-service'
 
 let client: Client | undefined
 let directory: string | undefined
@@ -66,7 +66,51 @@ describe('mobile pull synchronization', () => {
     expect(response.cursor).toBe(3)
   })
 
-  it('serializes a cancellation written after the cursor for its assigned technician', async () => {
+  it('leaves a change committed after its frozen cursor for the next pull', async () => {
+    client = await createPullDatabase()
+    await seedReferenceData(client)
+    await insertOrder(client, 'late')
+    await insertChanges(client, ['late'])
+    await client.execute({
+      sql: `INSERT INTO mobile_change_log (id, work_order_id, entity_type, entity_id, operation, revision, payload_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      args: [2, 'other', 'WORK_ORDER', 'other', 'UPDATE', 1, '{}'],
+    })
+
+    let releaseAfterUpperCursor!: () => void
+    const upperCursorRead = new Promise<void>((resolve) => { releaseAfterUpperCursor = resolve })
+    let insertedLateChange = false
+    const interleavedClient: PullDatabase = {
+      execute: async (statement) => {
+        const sql = typeof statement === 'string' ? statement : statement.sql
+        if (sql === 'SELECT MAX(id) AS id FROM mobile_change_log WHERE id > ?') {
+          const result = await client!.execute(statement as { sql: string; args?: never[] })
+          releaseAfterUpperCursor()
+          return result
+        }
+        if (!insertedLateChange && sql.includes('FROM work_orders\nJOIN client')) {
+          await upperCursorRead
+          insertedLateChange = true
+          await client!.execute({
+            sql: `INSERT INTO mobile_change_log (id, work_order_id, entity_type, entity_id, operation, revision, payload_json)
+                  VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            args: [3, 'late', 'WORK_ORDER', 'late', 'UPDATE', 2, '{"assigned_technician_id":"technician-1"}'],
+          })
+        }
+        return client!.execute(statement as { sql: string; args?: never[] })
+      },
+    }
+
+    const first = await pullChanges({ userId: 'technician-1', cursor: 1 }, { client: interleavedClient })
+    expect(first.cursor).toBe(2)
+    expect(first.work_orders).toEqual([])
+
+    const second = await pullChanges({ userId: 'technician-1', cursor: first.cursor }, { client: interleavedClient })
+    expect(second.cursor).toBe(3)
+    expect(second.work_orders.map((order) => order.id)).toEqual(['late'])
+  })
+
+  it('serializes a durable cancellation written after the cursor for its assigned technician', async () => {
     client = await createPullDatabase()
     await seedReferenceData(client)
     await insertOrder(client, 'cancelled', { status: 'cancelled' })
@@ -78,7 +122,7 @@ describe('mobile pull synchronization', () => {
     const update = await client.execute({
       sql: `INSERT INTO mobile_change_log (id, work_order_id, entity_type, entity_id, operation, revision, payload_json)
             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      args: [2, 'cancelled', 'WORK_ORDER', 'cancelled', 'UPDATE', 2, '{"status":"cancelled","assigned_technician_id":"technician-1"}'],
+      args: [2, 'cancelled', 'WORK_ORDER', 'cancelled', 'CANCEL', 2, '{"status":"cancelled","assigned_technician_id":"technician-1"}'],
     })
     expect(update.rowsAffected).toBe(1)
 

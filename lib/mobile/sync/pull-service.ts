@@ -81,14 +81,14 @@ export async function pullChanges(
     }
   }
 
-  const [orders, deletedWorkOrderIds, cursor] = await Promise.all([
-    incrementalWorkOrders(client, input.userId, input.cursor),
-    reassignedWorkOrderIds(client, input.userId, input.cursor),
-    maximumChangeIdSince(client, input.cursor),
+  const upperCursor = await maximumChangeIdSince(client, input.cursor)
+  const [orders, deletedWorkOrderIds] = await Promise.all([
+    incrementalWorkOrders(client, input.userId, input.cursor, upperCursor),
+    reassignedWorkOrderIds(client, input.userId, input.cursor, upperCursor),
   ])
 
   return {
-    cursor,
+    cursor: upperCursor,
     server_time: serverTime,
     work_orders: await serializeOrders(client, orders),
     deleted_work_order_ids: deletedWorkOrderIds,
@@ -112,6 +112,7 @@ async function incrementalWorkOrders(
   client: PullDatabase,
   userId: string,
   cursor: number,
+  upperCursor: number,
 ): Promise<Array<Record<string, unknown>>> {
   return (await client.execute({
     sql: `${workOrderSelect}
@@ -121,9 +122,10 @@ async function incrementalWorkOrders(
               FROM mobile_change_log AS changed
               WHERE changed.work_order_id = work_orders.id
                 AND changed.id > ?
+                AND changed.id <= ?
             )
           ORDER BY work_orders.id`,
-    args: [userId, cursor],
+    args: [userId, cursor, upperCursor],
   })).rows
 }
 
@@ -170,6 +172,7 @@ async function reassignedWorkOrderIds(
   client: PullDatabase,
   userId: string,
   cursor: number,
+  upperCursor: number,
 ): Promise<string[]> {
   const rows = (await client.execute({
     sql: `SELECT assignment.work_order_id, assignment.payload_json
@@ -181,6 +184,7 @@ async function reassignedWorkOrderIds(
               FROM mobile_change_log AS changed
               WHERE changed.work_order_id = assignment.work_order_id
                 AND changed.id > ?
+                AND changed.id <= ?
             )
             AND NOT EXISTS (
               SELECT 1
@@ -189,7 +193,7 @@ async function reassignedWorkOrderIds(
                 AND work_orders.assigned_technician_id = ?
             )
           ORDER BY assignment.work_order_id, assignment.id`,
-    args: [userId, cursor, userId],
+    args: [userId, cursor, upperCursor, userId],
   })).rows
   return uniqueStrings(rows
     .filter((row) => wasAssignedTo(row.payload_json, userId))

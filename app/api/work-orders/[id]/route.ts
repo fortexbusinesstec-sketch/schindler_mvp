@@ -127,18 +127,62 @@ function integerOr(value: unknown, fallback: number): number {
 }
 
 export async function DELETE(
-  request: Request,
+  _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const { id } = await params;
-    
-    await db.execute({
-      sql: 'DELETE FROM work_orders WHERE id = ?',
-      args: [id]
-    });
-    
-    return NextResponse.json({ success: true });
+    const transaction = await db.transaction('write');
+
+    try {
+      const existing = await transaction.execute({
+        sql: `SELECT assigned_technician_id, server_revision
+              FROM work_orders
+              WHERE id = ?`,
+        args: [id],
+      });
+      const current = existing.rows[0];
+      if (!current) {
+        await transaction.rollback();
+        return NextResponse.json({ error: 'Work order not found' }, { status: 404 });
+      }
+
+      const assignedTechnicianId = typeof current.assigned_technician_id === 'string'
+        ? current.assigned_technician_id
+        : null;
+      const nextRevision = integerOr(current.server_revision, 1) + 1;
+      const updatedAt = new Date().toISOString();
+      await transaction.execute({
+        sql: `UPDATE work_orders
+              SET status = 'cancelled', server_revision = server_revision + 1, updated_at = ?
+              WHERE id = ?`,
+        args: [updatedAt, id],
+      });
+      await transaction.execute({
+        sql: `INSERT INTO mobile_change_log (
+                work_order_id, entity_type, entity_id, operation, revision, payload_json
+              ) VALUES (?, ?, ?, ?, ?, ?)`,
+        args: [
+          id,
+          'WORK_ORDER',
+          id,
+          'CANCEL',
+          nextRevision,
+          JSON.stringify({
+            status: 'cancelled',
+            assigned_technician_id: assignedTechnicianId,
+            previous_assigned_technician_id: assignedTechnicianId,
+          }),
+        ],
+      });
+      await transaction.commit();
+      return NextResponse.json({ success: true });
+    } catch (error) {
+      if (!transaction.closed) await transaction.rollback();
+      throw error;
+    } finally {
+      if (!transaction.closed) transaction.close();
+    }
   } catch (error) {
     console.error('Error in DELETE /api/work-orders/[id]:', error);
     return NextResponse.json(

@@ -16,7 +16,7 @@ vi.mock('@/lib/db', () => ({
   },
 }))
 
-import { PUT } from '@/app/api/work-orders/[id]/route'
+import { DELETE, PUT } from '@/app/api/work-orders/[id]/route'
 
 describe('PUT /api/work-orders/[id]', () => {
   beforeEach(() => {
@@ -61,5 +61,41 @@ describe('PUT /api/work-orders/[id]', () => {
       assigned_technician_id: 'technician-2',
     })
     expect(mocks.commit).toHaveBeenCalledOnce()
+  })
+
+  it('durably cancels instead of physically deleting and logs the mobile change atomically', async () => {
+    const response = await DELETE(new Request('https://example.test/api/work-orders/WO-1', {
+      method: 'DELETE',
+    }), { params: Promise.resolve({ id: 'WO-1' }) })
+
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({ success: true })
+    expect(mocks.transaction).toHaveBeenCalledWith('write')
+    expect(mocks.transactionExecute).toHaveBeenCalledTimes(3)
+
+    const update = mocks.transactionExecute.mock.calls[1][0]
+    expect(update.sql).toContain('SET status = \'cancelled\'')
+    expect(update.sql).not.toContain('DELETE FROM')
+    expect(update.args).toEqual(expect.arrayContaining(['WO-1']))
+
+    const change = mocks.transactionExecute.mock.calls[2][0]
+    expect(change.args.slice(0, 5)).toEqual(['WO-1', 'WORK_ORDER', 'WO-1', 'CANCEL', 5])
+    expect(JSON.parse(change.args[5])).toMatchObject({
+      status: 'cancelled',
+      previous_assigned_technician_id: 'technician-1',
+      assigned_technician_id: 'technician-1',
+    })
+  })
+
+  it('returns 404 when a work order cannot be cancelled', async () => {
+    mocks.transactionExecute.mockResolvedValueOnce({ rows: [] })
+
+    const response = await DELETE(new Request('https://example.test/api/work-orders/missing', {
+      method: 'DELETE',
+    }), { params: Promise.resolve({ id: 'missing' }) })
+
+    expect(response.status).toBe(404)
+    await expect(response.json()).resolves.toEqual({ error: 'Work order not found' })
+    expect(mocks.commit).not.toHaveBeenCalled()
   })
 })
