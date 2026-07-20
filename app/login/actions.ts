@@ -1,6 +1,7 @@
 'use server'
 
 import { db } from '@/lib/db'
+import { isPasswordHash, verifyPassword } from '@/lib/mobile/security/passwords'
 import { cookies } from 'next/headers'
 
 export async function loginAction(formData: FormData) {
@@ -15,58 +16,51 @@ export async function loginAction(formData: FormData) {
   }
 
   try {
-    console.log('Login attempt for email:', email, 'from login action');
-    
-    // Buscar usuario por email
     const result = await db.execute({
-      sql: 'SELECT * FROM users WHERE email = ? AND is_active = 1',
+      sql: 'SELECT id, full_name, email, role, password FROM users WHERE email = ? AND is_active = 1',
       args: [email]
     })
 
-    console.log('Users found:', result.rows.length);
-
     if (result.rows.length === 0) {
-      console.log('No user found with email:', email);
       return {
         success: false,
         message: 'Credenciales incorrectas'
       }
     }
 
-    const user = result.rows[0] as any
-    console.log('User found:', { id: user.id, email: user.email, role: user.role, passwordLength: user.password.length });
+    const user = result.rows[0] as Record<string, unknown>
 
-    // Verificar contraseña (texto plano como solicitado)
-    if (user.password !== password) {
-      console.log('Password mismatch for user:', email);
+    if (!isPasswordHash(user.password) || !(await verifyPassword(password, user.password))) {
       return {
         success: false,
         message: 'Credenciales incorrectas'
       }
     }
 
-    console.log('Password correct, setting cookies for user:', user.id);
-
-    // Establecer cookie de sesión
     const cookieStore = await cookies()
-    cookieStore.set('user_id', user.id)
-    cookieStore.set('user_role', user.role)
-    cookieStore.set('user_name', user.full_name)
-
-    console.log('Cookies set successfully');
+    const cookieOptions = {
+      httpOnly: true,
+      sameSite: 'lax' as const,
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 8 * 60 * 60,
+    }
+    cookieStore.set('user_id', String(user.id), cookieOptions)
+    cookieStore.set('user_role', String(user.role), cookieOptions)
+    cookieStore.set('user_name', String(user.full_name), cookieOptions)
 
     return {
       success: true,
       message: 'Inicio de sesión exitoso',
       user: {
-        id: user.id,
-        full_name: user.full_name,
-        email: user.email,
-        role: user.role
+        id: String(user.id),
+        full_name: String(user.full_name),
+        email: String(user.email),
+        role: String(user.role)
       }
     }
-  } catch (error) {
-    console.error('Error during login:', error);
+  } catch {
+    console.error('Error during login')
     return {
       success: false,
       message: 'Error al iniciar sesión. Intente nuevamente.'

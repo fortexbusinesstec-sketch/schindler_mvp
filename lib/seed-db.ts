@@ -1,4 +1,5 @@
 import { db } from './db'
+import { hashPassword } from './mobile/security/passwords'
 
 export async function seedDatabase() {
   try {
@@ -158,6 +159,7 @@ export async function seedDatabase() {
     ]
 
     for (const user of usersData) {
+      const passwordHash = await hashPassword(user.password)
       await db.execute({
         sql: 'INSERT OR IGNORE INTO users (id, full_name, email, phone, role, sap_employee_id, password, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         args: [
@@ -167,7 +169,7 @@ export async function seedDatabase() {
           user.phone,
           user.role,
           user.sap_employee_id,
-          user.password,
+          passwordHash,
           user.is_active
         ]
       })

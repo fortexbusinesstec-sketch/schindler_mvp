@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import crypto from 'crypto';
+import { hashPassword } from '@/lib/mobile/security/passwords';
 
 export async function GET() {
   try {
@@ -103,14 +103,15 @@ export async function GET() {
     
     // 8. Crear usuarios técnicos
     const technicians = [
-      { id: 'TECH-001', name: 'Nicolás', sapId: 'SAP-NICOLAS-001' },
-      { id: 'TECH-002', name: 'Carlos', sapId: 'SAP-CARLOS-001' },
+      { id: 'TECH-001', name: 'Nicolás', sapId: 'SAP-NICOLAS-001', password: 'tecnico123' },
+      { id: 'TECH-002', name: 'Carlos', sapId: 'SAP-CARLOS-001', password: 'tecnico123' },
     ];
     
     for (const tech of technicians) {
+      const passwordHash = await hashPassword(tech.password);
       await db.execute({
-        sql: 'INSERT INTO users (id, full_name, email, role, sap_employee_id, is_active) VALUES (?, ?, ?, ?, ?, ?)',
-        args: [tech.id, tech.name, `${tech.name.toLowerCase()}@schindler.cl`, 'TECHNICIAN', tech.sapId, 1]
+        sql: 'INSERT INTO users (id, full_name, email, role, sap_employee_id, password, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        args: [tech.id, tech.name, `${tech.name.toLowerCase()}@schindler.cl`, 'TECHNICIAN', tech.sapId, passwordHash, 1]
       });
     }
     

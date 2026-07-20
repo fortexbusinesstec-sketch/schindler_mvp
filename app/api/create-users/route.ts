@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { hashPassword } from '@/lib/mobile/security/passwords';
 
 export async function GET() {
   try {
@@ -31,6 +32,7 @@ export async function GET() {
     let updatedCount = 0;
 
     for (const user of users) {
+      const passwordHash = await hashPassword(user.password);
       try {
         // Intentar insertar o actualizar
         await db.execute({
@@ -47,12 +49,12 @@ export async function GET() {
             user.phone,
             user.role,
             user.sap_employee_id,
-            user.password,
+            passwordHash,
             user.is_active
           ]
         });
         updatedCount++;
-      } catch (error) {
+      } catch {
         // Si el ON CONFLICT falla, intentar con INSERT OR REPLACE
         try {
           await db.execute({
@@ -64,7 +66,7 @@ export async function GET() {
               user.phone,
               user.role,
               user.sap_employee_id,
-              user.password,
+              passwordHash,
               user.is_active
             ]
           });
