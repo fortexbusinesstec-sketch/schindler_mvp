@@ -93,8 +93,8 @@ export class SqlSessionRepository implements SessionRepository {
     })
   }
 
-  async touchSession(sessionId: string, usedAt: string): Promise<void> {
-    await this.client.execute({
+  async touchSession(sessionId: string, usedAt: string): Promise<boolean> {
+    const result = await this.client.execute({
       sql: `UPDATE mobile_sessions
             SET last_used_at = ?
             WHERE id = ?
@@ -102,6 +102,7 @@ export class SqlSessionRepository implements SessionRepository {
               AND expires_at > ?`,
       args: [usedAt, sessionId, usedAt],
     })
+    return result.rowsAffected === 1
   }
 }
 

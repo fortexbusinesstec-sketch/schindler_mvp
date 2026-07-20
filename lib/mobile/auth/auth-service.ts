@@ -48,7 +48,7 @@ export interface SessionRepository {
   findActiveSessionByTokenHash(tokenHash: string, now: string): Promise<MobileSession | null>
   rotateSessionPair(input: RotateSessionPairInput): Promise<boolean>
   revokeSessionPair(familyId: string, revokedAt: string): Promise<void>
-  touchSession(sessionId: string, usedAt: string): Promise<void>
+  touchSession(sessionId: string, usedAt: string): Promise<boolean>
 }
 
 export interface AuthTokens {

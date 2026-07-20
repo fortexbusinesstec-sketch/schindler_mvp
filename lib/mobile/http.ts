@@ -26,7 +26,9 @@ export async function requireMobileSession(
     throw new MobileAuthError('UNAUTHORIZED', 'Unauthorized')
   }
 
-  await repository.touchSession(session.id, now)
+  if (!(await repository.touchSession(session.id, now))) {
+    throw new MobileAuthError('UNAUTHORIZED', 'Unauthorized')
+  }
   return sessionContext(session)
 }
 
