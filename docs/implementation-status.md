@@ -30,8 +30,8 @@
 | 1. Pruebas y contratos públicos | Completa; revisión limpia | `95cccba` | 4/4 Vitest, TypeScript, lint enfocado y build pasan |
 | 2. Esquema móvil idempotente | Completa; revisión limpia tras correcciones | `a37c974`, `88c560a` | 7/7 Vitest y TypeScript pasan; validación SQLite/libSQL local |
 | 3. Passwords y tokens seguros | Completa; revisión limpia tras correcciones | `745fae3`, `5ab4e77` | 16/16 Vitest, TypeScript y lint enfocado pasan |
-| 4. Autenticación móvil | Siguiente | — | — |
-| 5. Plantillas y snapshot de tareas | Pendiente | — | — |
+| 4. Autenticación móvil | Completa; revisión limpia tras correcciones | `1388413`, `92f60bd`, `f3fb3c2` | 36/36 Vitest, TypeScript, lint enfocado y build pasan |
+| 5. Plantillas y snapshot de tareas | Siguiente | — | — |
 | 6. Sync pull autorizado | Pendiente | — | — |
 | 7. Sync push, idempotencia y conflictos | Pendiente | — | — |
 | 8. Cargas R2 seguras | Pendiente | — | — |
@@ -58,7 +58,7 @@
 
 ## Próxima acción
 
-Generar el brief de Task 4 e implementar con TDD el servicio de autenticación móvil, sesiones con rotación de tokens y rutas HTTP delgadas, sin ejecutar migraciones remotas.
+Generar el brief de Task 5 e implementar con TDD la selección de plantillas y la instantánea inmutable de tareas al crear una OT, manteniendo compatible el panel web.
 
 ## Regla de actualización
 
