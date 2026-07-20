@@ -31,8 +31,8 @@
 | 2. Esquema móvil idempotente | Completa; revisión limpia tras correcciones | `a37c974`, `88c560a` | 7/7 Vitest y TypeScript pasan; validación SQLite/libSQL local |
 | 3. Passwords y tokens seguros | Completa; revisión limpia tras correcciones | `745fae3`, `5ab4e77` | 16/16 Vitest, TypeScript y lint enfocado pasan |
 | 4. Autenticación móvil | Completa; revisión limpia tras correcciones | `1388413`, `92f60bd`, `f3fb3c2` | 36/36 Vitest, TypeScript, lint enfocado y build pasan |
-| 5. Plantillas y snapshot de tareas | Siguiente | — | — |
-| 6. Sync pull autorizado | Pendiente | — | — |
+| 5. Plantillas y snapshot de tareas | Completa; revisión limpia tras corrección | `16ef9f0`, `5c30d9b` | 43/43 Vitest, TypeScript y build pasan; lint nuevo limpio |
+| 6. Sync pull autorizado | Siguiente | — | — |
 | 7. Sync push, idempotencia y conflictos | Pendiente | — | — |
 | 8. Cargas R2 seguras | Pendiente | — | — |
 | 9. Sesión web y cierre de APIs inseguras | Pendiente | — | — |
@@ -58,7 +58,7 @@
 
 ## Próxima acción
 
-Generar el brief de Task 5 e implementar con TDD la selección de plantillas y la instantánea inmutable de tareas al crear una OT, manteniendo compatible el panel web.
+Generar el brief de Task 6 e implementar con TDD la descarga incremental autorizada para que cada técnico reciba únicamente sus OTs y datos relacionados.
 
 ## Regla de actualización
 
