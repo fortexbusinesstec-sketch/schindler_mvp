@@ -129,6 +129,8 @@ describe('runMobileV1Migration', () => {
     expect(uploads).toContain("upload_kind TEXT NOT NULL CHECK(upload_kind IN ('PHOTO', 'SIGNATURE'))")
     expect(uploads).toContain('category TEXT')
     expect(uploads).toContain('destination_entity_type TEXT NOT NULL')
+    expect(uploads).toContain('confirmed_at TEXT')
+    expect(executor.statements.some((sql) => sql.includes('ALTER TABLE mobile_uploads ADD COLUMN confirmed_at TEXT'))).toBe(true)
 
     const alterCount = executor.statements.filter((sql) => sql.includes(' ADD COLUMN ')).length
     await runMobileV1Migration(executor)

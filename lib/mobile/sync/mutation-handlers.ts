@@ -230,36 +230,34 @@ async function handleRegisterAttachment(context: HandlerContext): Promise<Handle
 async function handleSaveSignature(context: HandlerContext): Promise<HandlerWrite> {
   const payload = valueFor(context, 'SAVE_SIGNATURE')
   const upload = (await context.transaction.execute({
-    sql: `SELECT r2_key, completed_at FROM mobile_uploads
+    sql: `SELECT r2_key FROM mobile_uploads
           WHERE id = ? AND user_id = ? AND device_id IS ? AND work_order_id = ?
             AND upload_kind = 'SIGNATURE' AND destination_entity_type = 'WORK_ORDER_SIGNATURE'
-            AND destination_entity_id = ? AND completed_at IS NOT NULL`,
+            AND destination_entity_id = ? AND completed_at IS NOT NULL AND confirmed_at IS NOT NULL`,
     args: [payload.upload_id, context.userId, context.deviceId, context.order.id, context.order.id],
   })).rows[0]
-  if (!upload || typeof upload.r2_key !== 'string' || typeof upload.completed_at !== 'string') {
+  if (!upload || typeof upload.r2_key !== 'string') {
     throw new RejectedMutationError('Signature upload is not confirmed for this technician and work order')
   }
+  const signature = (await context.transaction.execute({
+    sql: `SELECT id FROM work_order_signatures
+          WHERE work_order_id = ? AND r2_key = ? AND confirmed_at IS NOT NULL`,
+    args: [context.order.id, upload.r2_key],
+  })).rows[0]
+  if (!signature) throw new RejectedMutationError('Signature has not been published by upload confirmation')
   return {
     operation: 'SAVE_SIGNATURE',
     payload,
     statements: [{
-      sql: `INSERT INTO work_order_signatures (
-              id, work_order_id, signer_name, signer_title, r2_key, signed_at, confirmed_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(work_order_id) DO UPDATE SET
-              signer_name = excluded.signer_name,
-              signer_title = excluded.signer_title,
-              r2_key = excluded.r2_key,
-              signed_at = excluded.signed_at,
-              confirmed_at = excluded.confirmed_at`,
+      sql: `UPDATE work_order_signatures
+            SET signer_name = ?, signer_title = ?
+            WHERE id = ? AND work_order_id = ? AND r2_key = ? AND confirmed_at IS NOT NULL`,
       args: [
-        scopedEntityId('signature', context.userId, context.order.id, context.mutation.mutation_id),
-        context.order.id,
         payload.signer_name,
         payload.signer_title,
+        signature.id,
+        context.order.id,
         upload.r2_key,
-        upload.completed_at,
-        upload.completed_at,
       ],
     }],
   }

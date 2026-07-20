@@ -63,6 +63,7 @@ const mobileUploadColumns = {
   category: 'TEXT',
   destination_entity_type: "TEXT NOT NULL DEFAULT 'WORK_ORDER_ATTACHMENT'",
   destination_entity_id: 'TEXT',
+  confirmed_at: 'TEXT',
 } as const
 
 const mobileV1Statements = [
@@ -223,6 +224,7 @@ const mobileV1Statements = [
     destination_entity_id TEXT,
     expires_at TEXT NOT NULL,
     completed_at TEXT,
+    confirmed_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (work_order_id) REFERENCES work_orders(id),
     FOREIGN KEY (work_order_task_id) REFERENCES work_order_tasks(id)

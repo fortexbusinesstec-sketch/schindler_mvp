@@ -277,6 +277,26 @@ describe('mobile push synchronization', () => {
     expect([forged.status, crossUser.status, crossOrder.status]).toEqual(['rejected', 'rejected', 'rejected'])
   })
 
+  it('binds signer metadata only to the signature published by the confirmed upload', async () => {
+    client = await createPushDatabase()
+    await insertOrder(client, 'order-1')
+    await insertUpload(client, { id: 'signature-upload', userId: 'technician-1', deviceId: 'device-1', workOrderId: 'order-1' })
+    await client.execute({
+      sql: 'UPDATE work_order_signatures SET r2_key = ?, signed_at = ? WHERE work_order_id = ?',
+      args: ['published/by-confirm.png', '2026-07-20T09:58:00.000Z', 'order-1'],
+    })
+
+    const [result] = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('SAVE_SIGNATURE', {
+        upload_id: 'signature-upload', signer_name: 'Client', signer_title: 'Supervisor',
+      })],
+    }, { client })
+
+    expect(result).toMatchObject({ status: 'rejected' })
+    expect(await row(client, 'SELECT r2_key, signed_at, signer_name FROM work_order_signatures WHERE work_order_id = ?', ['order-1']))
+      .toMatchObject({ r2_key: 'published/by-confirm.png', signed_at: '2026-07-20T09:58:00.000Z', signer_name: '' })
+  })
+
   it('merges an independent response from a stale revision while the order remains assigned', async () => {
     client = await createPushDatabase()
     await insertOrder(client, 'order-1', { revision: 3, status: 'assigned' })
@@ -466,7 +486,7 @@ async function createPushDatabase(): Promise<Client> {
     )`,
     `CREATE TABLE mobile_uploads (
       id TEXT PRIMARY KEY, user_id TEXT, device_id TEXT, work_order_id TEXT, r2_key TEXT, upload_kind TEXT,
-      destination_entity_type TEXT, destination_entity_id TEXT, completed_at TEXT
+      destination_entity_type TEXT, destination_entity_id TEXT, completed_at TEXT, confirmed_at TEXT
     )`,
   ], 'write')
   return database
@@ -475,11 +495,20 @@ async function createPushDatabase(): Promise<Client> {
 async function insertUpload(database: Client, input: { id: string; userId: string; deviceId: string; workOrderId: string }): Promise<void> {
   await database.execute({
     sql: `INSERT INTO mobile_uploads (
-            id, user_id, device_id, work_order_id, r2_key, upload_kind, destination_entity_type, destination_entity_id, completed_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            id, user_id, device_id, work_order_id, r2_key, upload_kind, destination_entity_type, destination_entity_id, completed_at, confirmed_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       input.id, input.userId, input.deviceId, input.workOrderId, `uploads/${input.id}.png`, 'SIGNATURE',
-      'WORK_ORDER_SIGNATURE', input.workOrderId, '2026-07-20T09:59:00.000Z',
+      'WORK_ORDER_SIGNATURE', input.workOrderId, '2026-07-20T09:59:00.000Z', '2026-07-20T09:59:00.000Z',
+    ],
+  })
+  await database.execute({
+    sql: `INSERT INTO work_order_signatures (id, work_order_id, signer_name, signer_title, r2_key, signed_at, confirmed_at)
+          SELECT ?, ?, ?, ?, ?, ?, ?
+          WHERE NOT EXISTS (SELECT 1 FROM work_order_signatures WHERE work_order_id = ?)`,
+    args: [
+      `signature-${input.id}`, input.workOrderId, '', null, `uploads/${input.id}.png`,
+      '2026-07-20T09:59:00.000Z', '2026-07-20T09:59:00.000Z', input.workOrderId,
     ],
   })
 }
