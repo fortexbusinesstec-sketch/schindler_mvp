@@ -1,4 +1,5 @@
 import db from './db';
+import { runMobileV1Migration } from './db/mobile-v1-schema';
 
 export async function initializeDatabase() {
   try {
@@ -252,6 +253,8 @@ export async function initializeDatabase() {
         FOREIGN KEY (work_order_id) REFERENCES work_orders(id)
       )
     `);
+
+    await runMobileV1Migration(db);
 
     console.log('Database initialized successfully');
   } catch (error) {
