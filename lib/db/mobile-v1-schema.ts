@@ -21,26 +21,78 @@ const attachmentColumns = {
   confirmed_at: 'TEXT',
 } as const
 
+const taskTemplateColumns = {
+  scope_type: "TEXT NOT NULL DEFAULT 'WORK_ORDER_TYPE'",
+  scope_value: "TEXT NOT NULL DEFAULT ''",
+  title: "TEXT NOT NULL DEFAULT ''",
+  response_type: "TEXT NOT NULL DEFAULT 'TEXT'",
+  required: 'INTEGER NOT NULL DEFAULT 0',
+  options_json: "TEXT NOT NULL DEFAULT '[]'",
+  requires_photo: 'INTEGER NOT NULL DEFAULT 0',
+  photo_category: 'TEXT',
+  order_index: 'INTEGER NOT NULL DEFAULT 0',
+  template_version: 'INTEGER NOT NULL DEFAULT 1',
+  priority: 'INTEGER NOT NULL DEFAULT 0',
+  is_active: 'INTEGER NOT NULL DEFAULT 1',
+} as const
+
+const workOrderTaskColumns = {
+  response_type: "TEXT NOT NULL DEFAULT 'TEXT'",
+  required: 'INTEGER NOT NULL DEFAULT 0',
+  options_json: "TEXT NOT NULL DEFAULT '[]'",
+  photo_category: 'TEXT',
+  order_index: 'INTEGER NOT NULL DEFAULT 0',
+  template_version: 'INTEGER NOT NULL DEFAULT 1',
+} as const
+
+const workOrderTaskResponseColumns = {
+  device_id: 'TEXT',
+  response_json: 'TEXT',
+} as const
+
+const workOrderMaterialColumns = {
+  sap_part_code: 'TEXT',
+  action_type: 'TEXT',
+  observation: 'TEXT',
+} as const
+
+const mobileUploadColumns = {
+  upload_kind: "TEXT NOT NULL DEFAULT 'PHOTO' CHECK(upload_kind IN ('PHOTO', 'SIGNATURE'))",
+  category: 'TEXT',
+  destination_entity_type: "TEXT NOT NULL DEFAULT 'WORK_ORDER_ATTACHMENT'",
+  destination_entity_id: 'TEXT',
+} as const
+
 const mobileV1Statements = [
   `CREATE TABLE IF NOT EXISTS task_templates (
     id TEXT PRIMARY KEY,
-    component_id TEXT,
-    name TEXT NOT NULL,
-    version INTEGER NOT NULL DEFAULT 1,
-    tasks_json TEXT NOT NULL DEFAULT '[]',
+    scope_type TEXT NOT NULL CHECK(scope_type IN ('COMPONENT', 'EMERGENCY_TYPE', 'WORK_ORDER_TYPE')),
+    scope_value TEXT NOT NULL,
+    title TEXT NOT NULL,
+    response_type TEXT NOT NULL,
+    required INTEGER NOT NULL DEFAULT 0,
+    options_json TEXT NOT NULL DEFAULT '[]',
+    requires_photo INTEGER NOT NULL DEFAULT 0,
+    photo_category TEXT,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    template_version INTEGER NOT NULL DEFAULT 1,
+    priority INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-    FOREIGN KEY (component_id) REFERENCES components(id)
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
   `CREATE TABLE IF NOT EXISTS work_order_tasks (
     id TEXT PRIMARY KEY,
     work_order_id TEXT NOT NULL,
     template_id TEXT NOT NULL,
-    task_template_id TEXT,
     title TEXT NOT NULL,
-    instructions TEXT,
-    position INTEGER NOT NULL DEFAULT 0,
+    response_type TEXT NOT NULL,
+    required INTEGER NOT NULL DEFAULT 0,
+    options_json TEXT NOT NULL DEFAULT '[]',
     requires_photo INTEGER NOT NULL DEFAULT 0,
+    photo_category TEXT,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    template_version INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL DEFAULT 'pending',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -52,7 +104,8 @@ const mobileV1Statements = [
     id TEXT PRIMARY KEY,
     work_order_id TEXT NOT NULL,
     work_order_task_id TEXT NOT NULL,
-    response_value TEXT,
+    device_id TEXT,
+    response_json TEXT,
     notes TEXT,
     completed_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -64,9 +117,12 @@ const mobileV1Statements = [
     id TEXT PRIMARY KEY,
     work_order_id TEXT NOT NULL,
     component_id TEXT,
+    sap_part_code TEXT,
+    action_type TEXT,
     description TEXT NOT NULL,
     quantity REAL NOT NULL DEFAULT 1,
     unit TEXT,
+    observation TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (work_order_id) REFERENCES work_orders(id),
@@ -152,6 +208,10 @@ const mobileV1Statements = [
     content_type TEXT NOT NULL,
     file_size INTEGER NOT NULL,
     checksum TEXT,
+    upload_kind TEXT NOT NULL CHECK(upload_kind IN ('PHOTO', 'SIGNATURE')),
+    category TEXT,
+    destination_entity_type TEXT NOT NULL,
+    destination_entity_id TEXT,
     expires_at TEXT NOT NULL,
     completed_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -167,17 +227,31 @@ const mobileV1Statements = [
   'CREATE INDEX IF NOT EXISTS idx_mobile_uploads_work_order_id ON mobile_uploads(work_order_id)',
 ] as const
 
+const mobileV1PostMigrationStatements = [
+  'CREATE INDEX IF NOT EXISTS idx_task_templates_scope_active_priority ON task_templates(scope_type, scope_value, is_active, priority DESC)',
+] as const
+
+async function hasColumn(executor: SqlExecutor, table: string, column: string): Promise<boolean> {
+  const result = await executor.execute(`PRAGMA table_info(${table})`)
+  return result.rows.some((row) => row.name === column)
+}
+
 export async function ensureColumn(
   executor: SqlExecutor,
   table: string,
   column: string,
   definition: string,
 ): Promise<void> {
-  const result = await executor.execute(`PRAGMA table_info(${table})`)
-  const exists = result.rows.some((row) => row.name === column)
+  if (await hasColumn(executor, table, column)) {
+    return
+  }
 
-  if (!exists) {
+  try {
     await executor.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+  } catch (error) {
+    if (!(await hasColumn(executor, table, column))) {
+      throw error
+    }
   }
 }
 
@@ -192,5 +266,29 @@ export async function runMobileV1Migration(executor: SqlExecutor): Promise<void>
 
   for (const [column, definition] of Object.entries(attachmentColumns)) {
     await ensureColumn(executor, 'work_order_attachments', column, definition)
+  }
+
+  for (const [column, definition] of Object.entries(taskTemplateColumns)) {
+    await ensureColumn(executor, 'task_templates', column, definition)
+  }
+
+  for (const [column, definition] of Object.entries(workOrderTaskColumns)) {
+    await ensureColumn(executor, 'work_order_tasks', column, definition)
+  }
+
+  for (const [column, definition] of Object.entries(workOrderTaskResponseColumns)) {
+    await ensureColumn(executor, 'work_order_task_responses', column, definition)
+  }
+
+  for (const [column, definition] of Object.entries(workOrderMaterialColumns)) {
+    await ensureColumn(executor, 'work_order_materials', column, definition)
+  }
+
+  for (const [column, definition] of Object.entries(mobileUploadColumns)) {
+    await ensureColumn(executor, 'mobile_uploads', column, definition)
+  }
+
+  for (const statement of mobileV1PostMigrationStatements) {
+    await executor.execute(statement)
   }
 }
