@@ -28,8 +28,8 @@
 | Tarea | Estado | Commit | Verificación |
 |---|---|---|---|
 | 1. Pruebas y contratos públicos | Completa; revisión limpia | `95cccba` | 4/4 Vitest, TypeScript, lint enfocado y build pasan |
-| 2. Esquema móvil idempotente | Siguiente | — | — |
-| 3. Passwords y tokens seguros | Pendiente | — | — |
+| 2. Esquema móvil idempotente | Completa; revisión limpia tras correcciones | `a37c974`, `88c560a` | 7/7 Vitest y TypeScript pasan; validación SQLite/libSQL local |
+| 3. Passwords y tokens seguros | Siguiente | — | — |
 | 4. Autenticación móvil | Pendiente | — | — |
 | 5. Plantillas y snapshot de tareas | Pendiente | — | — |
 | 6. Sync pull autorizado | Pendiente | — | — |
@@ -58,7 +58,7 @@
 
 ## Próxima acción
 
-Generar el brief de Task 2, implementar primero las pruebas rojas del migrador, crear el esquema móvil idempotente y pasarlo por revisión independiente. No ejecutar aún ninguna migración contra Turso remoto.
+Generar el brief de Task 3, implementar con TDD hashes scrypt y tokens opacos, actualizar login/seeds para no escribir plaintext y mantener la migración remota deshabilitada.
 
 ## Regla de actualización
 
