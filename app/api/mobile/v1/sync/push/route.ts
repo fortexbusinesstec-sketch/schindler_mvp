@@ -1,5 +1,5 @@
 import { mobileErrorResponse, MobileRequestError, requireMobileSession } from '@/lib/mobile/http'
-import { pushMutations } from '@/lib/mobile/sync/push-service'
+import { MobileSyncBusyError, pushMutations } from '@/lib/mobile/sync/push-service'
 import { parsePushRequest } from '@/lib/mobile/validation'
 
 export const runtime = 'nodejs'
@@ -20,6 +20,12 @@ export async function POST(request: Request): Promise<Response> {
     })
     return noStore(Response.json({ mutations }))
   } catch (error) {
+    if (error instanceof MobileSyncBusyError) {
+      return noStore(Response.json({ error: { code: 'SYNC_BUSY', message: 'Synchronization is busy; retry shortly' } }, {
+        status: 503,
+        headers: { 'Retry-After': '1' },
+      }))
+    }
     return noStore(mobileErrorResponse(error))
   }
 }

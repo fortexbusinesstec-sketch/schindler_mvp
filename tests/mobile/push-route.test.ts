@@ -10,10 +10,14 @@ vi.mock('@/lib/mobile/http', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/mobile/http')>()),
   requireMobileSession: mocks.requireMobileSession,
 }))
-vi.mock('@/lib/mobile/sync/push-service', () => ({ pushMutations: mocks.pushMutations }))
+vi.mock('@/lib/mobile/sync/push-service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/mobile/sync/push-service')>()),
+  pushMutations: mocks.pushMutations,
+}))
 
 import { MobileAuthError } from '@/lib/mobile/auth/auth-service'
 import { POST } from '@/app/api/mobile/v1/sync/push/route'
+import { MobileSyncBusyError } from '@/lib/mobile/sync/push-service'
 
 const validMutation = {
   mutation_id: '00000000-0000-4000-8000-000000000001',
@@ -86,6 +90,20 @@ describe('mobile push route', () => {
     expect(response.status).toBe(500)
     expect(response.headers.get('cache-control')).toBe('no-store')
     await expect(response.json()).resolves.toEqual({ error: { code: 'INTERNAL_ERROR', message: 'Unexpected server error' } })
+  })
+
+  it('maps a bounded synchronization lease wait to a retryable 503 response', async () => {
+    mocks.requireMobileSession.mockResolvedValue({ userId: 'technician-1', deviceId: 'device-1', sessionId: 'session-1' })
+    mocks.pushMutations.mockRejectedValue(new MobileSyncBusyError())
+
+    const response = await POST(new Request('https://example.test/api/mobile/v1/sync/push', {
+      method: 'POST', body: JSON.stringify({ mutations: [validMutation] }),
+    }))
+
+    expect(response.status).toBe(503)
+    expect(response.headers.get('retry-after')).toBe('1')
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    await expect(response.json()).resolves.toEqual({ error: { code: 'SYNC_BUSY', message: 'Synchronization is busy; retry shortly' } })
   })
 })
 

@@ -25,10 +25,30 @@ export interface PushMutationsInput {
 export interface PushMutationsOptions {
   client?: PushDatabase
   createId?: () => string
+  now?: () => Date
+  sleep?: (milliseconds: number) => Promise<void>
+  leaseTtlMs?: number
+  maxLeaseWaitMs?: number
 }
 
 const MAX_WRITE_RETRIES = 5
 const LOCK_KEY = 'mobile-push-write'
+const DEFAULT_LEASE_TTL_MS = 30_000
+const DEFAULT_MAX_LEASE_WAIT_MS = 5_000
+
+export class MobileSyncBusyError extends Error {
+  constructor() {
+    super('Mobile synchronization is busy; retry shortly')
+    this.name = 'MobileSyncBusyError'
+  }
+}
+
+type PushRuntime = {
+  now: () => Date
+  sleep: (milliseconds: number) => Promise<void>
+  leaseTtlMs: number
+  maxLeaseWaitMs: number
+}
 
 export async function pushMutations(
   input: PushMutationsInput,
@@ -36,9 +56,15 @@ export async function pushMutations(
 ): Promise<MutationResult[]> {
   const client = options.client ?? db
   const createId = options.createId ?? randomUUID
+  const runtime: PushRuntime = {
+    now: options.now ?? (() => new Date()),
+    sleep: options.sleep ?? ((milliseconds) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds))),
+    leaseTtlMs: options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS,
+    maxLeaseWaitMs: options.maxLeaseWaitMs ?? DEFAULT_MAX_LEASE_WAIT_MS,
+  }
   const results: MutationResult[] = []
   for (const mutation of input.mutations) {
-    results.push(await pushOne(client, input, mutation, createId))
+    results.push(await pushOne(client, input, mutation, createId, runtime))
   }
   return results
 }
@@ -48,13 +74,14 @@ async function pushOne(
   input: PushMutationsInput,
   mutation: MobileMutation,
   createId: () => string,
+  runtime: PushRuntime,
 ): Promise<MutationResult> {
   const leaseId = randomUUID()
-  await acquireWriteLease(client, leaseId)
+  await acquireWriteLease(client, leaseId, runtime)
   try {
     return await pushOneWithRetry(client, input, mutation, createId)
   } finally {
-    await releaseWriteLease(client, leaseId)
+    await releaseWriteLease(client, leaseId, runtime)
   }
 }
 
@@ -77,36 +104,54 @@ async function pushOneWithRetry(
   throw lastError
 }
 
-async function acquireWriteLease(client: PushDatabase, leaseId: string): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt++) {
+async function acquireWriteLease(client: PushDatabase, leaseId: string, runtime: PushRuntime): Promise<void> {
+  const startedAt = runtime.now().getTime()
+  while (true) {
     try {
-      const now = new Date()
-      const expiresAt = new Date(now.getTime() + 30_000).toISOString()
-      const acquired = await client.execute({
-        sql: `INSERT INTO mobile_sync_locks (lock_key, lease_id, expires_at)
-              VALUES (?, ?, ?)
-              ON CONFLICT(lock_key) DO UPDATE SET lease_id = excluded.lease_id, expires_at = excluded.expires_at
-              WHERE mobile_sync_locks.expires_at <= ?`,
-        args: [LOCK_KEY, leaseId, expiresAt, now.toISOString()],
+      const now = runtime.now()
+      if (now.getTime() - startedAt >= runtime.maxLeaseWaitMs) throw new MobileSyncBusyError()
+      const expiresAt = new Date(now.getTime() + runtime.leaseTtlMs).toISOString()
+      const inserted = await client.execute({
+        sql: 'INSERT OR IGNORE INTO mobile_sync_locks (lock_key, lease_id, expires_at) VALUES (?, ?, ?)',
+        args: [LOCK_KEY, leaseId, expiresAt],
       })
-      if (acquired.rowsAffected === 1) return
+      if (inserted.rowsAffected === 1) return
+      const takenOver = await client.execute({
+        sql: `UPDATE mobile_sync_locks SET lease_id = ?, expires_at = ?
+              WHERE lock_key = ? AND expires_at <= ?`,
+        args: [leaseId, expiresAt, LOCK_KEY, now.toISOString()],
+      })
+      if (takenOver.rowsAffected === 1) return
     } catch (error) {
+      if (error instanceof MobileSyncBusyError) throw error
       if (!isRetriableWriteError(error)) throw error
     }
-    await new Promise<void>((resolve) => setTimeout(resolve, 10))
+    const now = runtime.now()
+    const remainingBudget = runtime.maxLeaseWaitMs - (now.getTime() - startedAt)
+    if (remainingBudget <= 0) throw new MobileSyncBusyError()
+    const lease = await client.execute({ sql: 'SELECT expires_at FROM mobile_sync_locks WHERE lock_key = ?', args: [LOCK_KEY] })
+    const expiresAt = lease.rows[0]?.expires_at
+    const observedDelay = typeof expiresAt === 'string' && Number.isFinite(Date.parse(expiresAt))
+      ? Math.max(1, Date.parse(expiresAt) - now.getTime())
+      : 10
+    await runtime.sleep(Math.min(observedDelay, remainingBudget, 25))
   }
-  throw new Error('Mobile synchronization write lease timed out')
 }
 
-async function releaseWriteLease(client: PushDatabase, leaseId: string): Promise<void> {
-  try {
-    await client.execute({
-      sql: 'DELETE FROM mobile_sync_locks WHERE lock_key = ? AND lease_id = ?',
-      args: [LOCK_KEY, leaseId],
-    })
-  } catch {
-    // A short lease prevents a failed release from permanently blocking mobile sync.
+async function releaseWriteLease(client: PushDatabase, leaseId: string, runtime: PushRuntime): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await client.execute({
+        sql: 'DELETE FROM mobile_sync_locks WHERE lock_key = ? AND lease_id = ?',
+        args: [LOCK_KEY, leaseId],
+      })
+      return
+    } catch (error) {
+      if (!isRetriableWriteError(error)) return
+      await runtime.sleep(10 * (attempt + 1))
+    }
   }
+  // The lease expires, so a process crash or persistent release failure cannot block sync permanently.
 }
 
 async function pushOneAttempt(
@@ -146,7 +191,7 @@ async function pushOneAttempt(
     if (mutation.base_revision !== order.revision && !canMergeStaleMutation(mutation, order)) {
       return await commitConflict(transaction, mutation, input.userId, order, 'Work order revision conflict', createId)
     }
-    const target = targetForPayload(payload, mutation.mutation_id)
+    const target = targetForPayload(payload, input.userId, order.id, mutation.mutation_id)
     if (mutation.base_revision !== order.revision && target &&
       await targetChangedSince(transaction, order.id, mutation.base_revision, order.revision, target)) {
       return await commitConflict(transaction, mutation, input.userId, order, 'Work order revision conflict', createId)

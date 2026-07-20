@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import type { InStatement, Transaction } from '@libsql/client'
 
 import type { MobileMutation, MutationType } from '@/lib/mobile/contracts'
@@ -101,12 +103,17 @@ export const handlers: Record<MutationType, MutationHandler> = {
 
 export type MutationTarget = { kind: 'task' | 'material'; id: string }
 
-export function targetForPayload(payload: ParsedMutationPayload, mutationId: string): MutationTarget | null {
+export function targetForPayload(
+  payload: ParsedMutationPayload,
+  userId: string,
+  workOrderId: string,
+  mutationId: string,
+): MutationTarget | null {
   switch (payload.type) {
     case 'SAVE_RESPONSE':
       return { kind: 'task', id: payload.value.task_id }
     case 'ADD_MATERIAL':
-      return { kind: 'material', id: materialId(mutationId) }
+      return { kind: 'material', id: scopedEntityId('material', userId, workOrderId, mutationId) }
     case 'REMOVE_MATERIAL':
       return { kind: 'material', id: payload.value.material_id }
     default:
@@ -150,7 +157,7 @@ async function handleSaveResponse(context: HandlerContext): Promise<HandlerWrite
               id, work_order_id, work_order_task_id, device_id, response_json, notes, completed_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       args: [
-        `response:${context.mutation.mutation_id}`,
+        scopedEntityId('response', context.userId, context.order.id, context.mutation.mutation_id),
         context.order.id,
         payload.task_id,
         context.deviceId,
@@ -172,7 +179,7 @@ async function handleAddMaterial(context: HandlerContext): Promise<HandlerWrite>
               id, work_order_id, component_id, sap_part_code, action_type, description, quantity, unit, observation
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
-        materialId(context.mutation.mutation_id), context.order.id, payload.component_id, payload.sap_part_code, payload.action_type,
+        scopedEntityId('material', context.userId, context.order.id, context.mutation.mutation_id), context.order.id, payload.component_id, payload.sap_part_code, payload.action_type,
         payload.description, payload.quantity, payload.unit, payload.observation,
       ],
     }],
@@ -246,7 +253,7 @@ async function handleSaveSignature(context: HandlerContext): Promise<HandlerWrit
               signed_at = excluded.signed_at,
               confirmed_at = excluded.confirmed_at`,
       args: [
-        `signature:${context.mutation.mutation_id}`,
+        scopedEntityId('signature', context.userId, context.order.id, context.mutation.mutation_id),
         context.order.id,
         payload.signer_name,
         payload.signer_title,
@@ -361,8 +368,9 @@ function saveSignaturePayload(payload: Record<string, unknown>): SaveSignaturePa
   }
 }
 
-function materialId(mutationId: string): string {
-  return `material:${mutationId}`
+function scopedEntityId(kind: 'response' | 'material' | 'signature', userId: string, workOrderId: string, mutationId: string): string {
+  const digest = createHash('sha256').update(JSON.stringify([kind, userId, workOrderId, mutationId])).digest('hex')
+  return `${kind}:${digest}`
 }
 
 function validateResponse(responseType: unknown, optionsJson: unknown, response: unknown): void {

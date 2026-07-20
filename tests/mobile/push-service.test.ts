@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/db', () => ({ db: {} }))
 
 import type { MobileMutation, MutationType } from '@/lib/mobile/contracts'
-import { pushMutations } from '@/lib/mobile/sync/push-service'
+import { MobileSyncBusyError, pushMutations } from '@/lib/mobile/sync/push-service'
 
 let client: Client | undefined
 let concurrentClient: Client | undefined
@@ -85,6 +85,78 @@ describe('mobile push synchronization', () => {
     expect(await scalar(client, 'SELECT COUNT(*) AS count FROM processed_mutations WHERE mutation_id = ?', [sharedId])).toBe(2)
   })
 
+  it('derives response, material, and signature IDs from the caller and order as well as mutation id', async () => {
+    client = await createPushDatabase()
+    await insertOrder(client, 'order-1')
+    await insertOrder(client, 'order-2', { technicianId: 'technician-2' })
+    await insertTask(client, { id: 'task-1', responseType: 'TEXT', workOrderId: 'order-1' })
+    await insertTask(client, { id: 'task-2', responseType: 'TEXT', workOrderId: 'order-2' })
+    await insertUpload(client, { id: 'upload-1', userId: 'technician-1', deviceId: 'device-1', workOrderId: 'order-1' })
+    await insertUpload(client, { id: 'upload-2', userId: 'technician-2', deviceId: 'device-2', workOrderId: 'order-2' })
+    const sharedId = id('i')
+
+    const first = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [
+        mutation('SAVE_RESPONSE', { task_id: 'task-1', response: 'one', task_template_version: 1 }, { mutation_id: sharedId }),
+        mutation('ADD_MATERIAL', { description: 'One', quantity: 1 }, { mutation_id: id('j'), base_revision: 2 }),
+        mutation('SAVE_SIGNATURE', { upload_id: 'upload-1', signer_name: 'One' }, { mutation_id: id('k'), base_revision: 3 }),
+      ],
+    }, { client })
+    const second = await pushMutations({
+      userId: 'technician-2', deviceId: 'device-2', mutations: [
+        mutation('SAVE_RESPONSE', { task_id: 'task-2', response: 'two', task_template_version: 1 }, { mutation_id: sharedId, work_order_id: 'order-2' }),
+        mutation('ADD_MATERIAL', { description: 'Two', quantity: 1 }, { mutation_id: id('j'), work_order_id: 'order-2', base_revision: 2 }),
+        mutation('SAVE_SIGNATURE', { upload_id: 'upload-2', signer_name: 'Two' }, { mutation_id: id('k'), work_order_id: 'order-2', base_revision: 3 }),
+      ],
+    }, { client })
+
+    expect(first.map((result) => result.status)).toEqual(['applied', 'applied', 'applied'])
+    expect(second.map((result) => result.status)).toEqual(['applied', 'applied', 'applied'])
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_task_responses')).toBe(2)
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_materials')).toBe(2)
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_signatures')).toBe(2)
+  })
+
+  it('waits for an observed near-expiry write lease using injected time', async () => {
+    client = await createPushDatabase()
+    await insertOrder(client, 'order-1')
+    let now = new Date('2026-07-20T10:00:00.000Z')
+    await client.execute({
+      sql: 'INSERT INTO mobile_sync_locks (lock_key, lease_id, expires_at) VALUES (?, ?, ?)',
+      args: ['mobile-push-write', 'crashed-writer', new Date(now.getTime() + 20).toISOString()],
+    })
+
+    const [result] = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('START_ORDER', { latitude: 1, longitude: 2 })],
+    }, {
+      client,
+      now: () => now,
+      sleep: async (milliseconds) => { now = new Date(now.getTime() + milliseconds) },
+      maxLeaseWaitMs: 100,
+    })
+
+    expect(result.status).toBe('applied')
+  })
+
+  it('returns a retryable busy error when a future lease exceeds the bounded wait', async () => {
+    client = await createPushDatabase()
+    await insertOrder(client, 'order-1')
+    let now = new Date('2026-07-20T10:00:00.000Z')
+    await client.execute({
+      sql: 'INSERT INTO mobile_sync_locks (lock_key, lease_id, expires_at) VALUES (?, ?, ?)',
+      args: ['mobile-push-write', 'live-writer', new Date(now.getTime() + 1_000).toISOString()],
+    })
+
+    await expect(pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('START_ORDER', { latitude: 1, longitude: 2 })],
+    }, {
+      client,
+      now: () => now,
+      sleep: async (milliseconds) => { now = new Date(now.getTime() + milliseconds) },
+      maxLeaseWaitMs: 50,
+    })).rejects.toBeInstanceOf(MobileSyncBusyError)
+  })
+
   it('rejects an order that has never belonged to the requesting technician', async () => {
     client = await createPushDatabase()
     await insertOrder(client, 'other-order', { technicianId: 'technician-2' })
@@ -113,7 +185,7 @@ describe('mobile push synchronization', () => {
     expect(response.map((item) => item.status)).toEqual(['applied', 'applied', 'rejected'])
     expect(await row(client, 'SELECT response_json, device_id, completed_at FROM work_order_task_responses WHERE work_order_task_id = ?', ['boolean-task']))
       .toMatchObject({ response_json: 'true', device_id: 'device-1', completed_at: '2026-07-20T10:00:00.000Z' })
-    expect(await row(client, 'SELECT description, quantity FROM work_order_materials WHERE id = ?', [`material:${id('2')}`]))
+    expect(await row(client, 'SELECT description, quantity FROM work_order_materials WHERE description = ?', ['Brake shoe']))
       .toMatchObject({ description: 'Brake shoe', quantity: 2 })
     expect(await row(client, 'SELECT id FROM work_order_materials WHERE id = ?', ['material-bad'])).toBeUndefined()
   })
@@ -399,6 +471,7 @@ async function insertOrder(database: Client, id: string, overrides: Partial<{
 
 async function insertTask(database: Client, input: Partial<{
   id: string
+  workOrderId: string
   responseType: string
   required: boolean
   requiresPhoto: boolean
@@ -408,7 +481,7 @@ async function insertTask(database: Client, input: Partial<{
   await database.execute({
     sql: `INSERT INTO work_order_tasks (id, work_order_id, response_type, required, options_json, requires_photo, photo_category, template_version)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [input.id!, 'order-1', input.responseType ?? 'TEXT', input.required ? 1 : 0, '[]', input.requiresPhoto ? 1 : 0,
+    args: [input.id!, input.workOrderId ?? 'order-1', input.responseType ?? 'TEXT', input.required ? 1 : 0, '[]', input.requiresPhoto ? 1 : 0,
       input.photoCategory ?? null, input.templateVersion ?? 1],
   })
 }
