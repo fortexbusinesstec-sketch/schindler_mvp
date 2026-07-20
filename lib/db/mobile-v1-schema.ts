@@ -57,6 +57,8 @@ const workOrderMaterialColumns = {
 } as const
 
 const mobileUploadColumns = {
+  user_id: 'TEXT',
+  device_id: 'TEXT',
   upload_kind: "TEXT NOT NULL DEFAULT 'PHOTO' CHECK(upload_kind IN ('PHOTO', 'SIGNATURE'))",
   category: 'TEXT',
   destination_entity_type: "TEXT NOT NULL DEFAULT 'WORK_ORDER_ATTACHMENT'",
@@ -141,11 +143,11 @@ const mobileV1Statements = [
   )`,
   `CREATE TABLE IF NOT EXISTS processed_mutations (
     id TEXT PRIMARY KEY,
-    mutation_id TEXT NOT NULL UNIQUE,
-    user_id TEXT,
+    mutation_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
     processed_at TEXT NOT NULL DEFAULT (datetime('now')),
     response_json TEXT,
-    FOREIGN KEY (user_id) REFERENCES users(id)
+    UNIQUE (user_id, mutation_id)
   )`,
   `CREATE TABLE IF NOT EXISTS work_order_conflicts (
     id TEXT PRIMARY KEY,
@@ -168,6 +170,11 @@ const mobileV1Statements = [
     payload_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (work_order_id) REFERENCES work_orders(id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS mobile_sync_locks (
+    lock_key TEXT PRIMARY KEY,
+    lease_id TEXT NOT NULL,
+    expires_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS web_sessions (
     id TEXT PRIMARY KEY,
@@ -201,6 +208,8 @@ const mobileV1Statements = [
   )`,
   `CREATE TABLE IF NOT EXISTS mobile_uploads (
     id TEXT PRIMARY KEY,
+    user_id TEXT,
+    device_id TEXT,
     work_order_id TEXT,
     work_order_task_id TEXT,
     upload_token_hash TEXT NOT NULL UNIQUE,
@@ -288,7 +297,52 @@ export async function runMobileV1Migration(executor: SqlExecutor): Promise<void>
     await ensureColumn(executor, 'mobile_uploads', column, definition)
   }
 
+  await ensureProcessedMutationScope(executor)
+
   for (const statement of mobileV1PostMigrationStatements) {
     await executor.execute(statement)
   }
+}
+
+async function ensureProcessedMutationScope(executor: SqlExecutor): Promise<void> {
+  const indexes = (await executor.execute('PRAGMA index_list(processed_mutations)')).rows
+  for (const index of indexes) {
+    if (!truthy(index.unique) || typeof index.name !== 'string') continue
+    const columns = (await executor.execute(`PRAGMA index_info(${index.name})`)).rows
+      .sort((left, right) => numberValue(left.seqno) - numberValue(right.seqno))
+      .map((column) => column.name)
+    if (columns.length === 2 && columns[0] === 'user_id' && columns[1] === 'mutation_id') return
+  }
+
+  await executor.execute('BEGIN IMMEDIATE')
+  try {
+    await executor.execute(`CREATE TABLE processed_mutations_scoped (
+      id TEXT PRIMARY KEY,
+      mutation_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      processed_at TEXT NOT NULL DEFAULT (datetime('now')),
+      response_json TEXT,
+      UNIQUE (user_id, mutation_id)
+    )`)
+    await executor.execute(`INSERT INTO processed_mutations_scoped (id, mutation_id, user_id, processed_at, response_json)
+      SELECT id, mutation_id, COALESCE(user_id, ''), processed_at, response_json FROM processed_mutations`)
+    await executor.execute('DROP TABLE processed_mutations')
+    await executor.execute('ALTER TABLE processed_mutations_scoped RENAME TO processed_mutations')
+    await executor.execute('COMMIT')
+  } catch (error) {
+    try {
+      await executor.execute('ROLLBACK')
+    } catch {
+      // The database may have rolled back the failed DDL statement already.
+    }
+    throw error
+  }
+}
+
+function truthy(value: unknown): boolean {
+  return value === 1 || value === true || value === '1'
+}
+
+function numberValue(value: unknown): number {
+  return typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : 0
 }

@@ -1,3 +1,8 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { createClient } from '@libsql/client'
 import { describe, expect, it } from 'vitest'
 import { ensureColumn, runMobileV1Migration, type SqlExecutor } from '@/lib/db/mobile-v1-schema'
 
@@ -125,10 +130,41 @@ describe('runMobileV1Migration', () => {
     expect(uploads).toContain('category TEXT')
     expect(uploads).toContain('destination_entity_type TEXT NOT NULL')
 
-    const alterCount = executor.statements.filter((sql) => sql.startsWith('ALTER TABLE')).length
+    const alterCount = executor.statements.filter((sql) => sql.includes(' ADD COLUMN ')).length
     await runMobileV1Migration(executor)
 
-    expect(executor.statements.filter((sql) => sql.startsWith('ALTER TABLE'))).toHaveLength(alterCount)
+    expect(executor.statements.filter((sql) => sql.includes(' ADD COLUMN '))).toHaveLength(alterCount)
+  })
+
+  it('upgrades legacy global mutation ids to caller-scoped idempotency without losing rows', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'schindler-schema-'))
+    const client = createClient({ url: `file:${join(directory, 'schema.db')}` })
+    try {
+      await client.batch([
+        'CREATE TABLE users (id TEXT PRIMARY KEY)',
+        'CREATE TABLE work_orders (id TEXT PRIMARY KEY)',
+        'CREATE TABLE work_order_attachments (id TEXT PRIMARY KEY, work_order_id TEXT, file_url TEXT)',
+        `CREATE TABLE processed_mutations (
+          id TEXT PRIMARY KEY, mutation_id TEXT NOT NULL UNIQUE, user_id TEXT, processed_at TEXT, response_json TEXT
+        )`,
+        "INSERT INTO processed_mutations (id, mutation_id, user_id, processed_at, response_json) VALUES ('legacy', 'mutation-1', NULL, '2026-07-20T00:00:00.000Z', '{}')",
+        "INSERT INTO users (id) VALUES ('technician-1')",
+        "INSERT INTO users (id) VALUES ('technician-2')",
+      ], 'write')
+
+      await runMobileV1Migration(client)
+      await client.batch([
+        "INSERT INTO processed_mutations (id, mutation_id, user_id, processed_at, response_json) VALUES ('one', 'shared', 'technician-1', '2026-07-20T00:00:00.000Z', '{}')",
+        "INSERT INTO processed_mutations (id, mutation_id, user_id, processed_at, response_json) VALUES ('two', 'shared', 'technician-2', '2026-07-20T00:00:00.000Z', '{}')",
+      ], 'write')
+      await runMobileV1Migration(client)
+
+      expect((await client.execute('SELECT user_id FROM processed_mutations WHERE id = \'legacy\'')).rows[0]).toEqual({ user_id: '' })
+      expect((await client.execute("SELECT COUNT(*) AS count FROM processed_mutations WHERE mutation_id = 'shared' ")).rows[0]).toEqual({ count: 2 })
+    } finally {
+      client.close()
+      await rm(directory, { recursive: true, force: true })
+    }
   })
 })
 

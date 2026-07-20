@@ -25,6 +25,7 @@ export type HandlerContext = {
   mutation: MobileMutation
   payload: ParsedMutationPayload
   order: OrderSnapshot
+  userId: string
   deviceId: string | null
 }
 
@@ -46,7 +47,6 @@ export class RejectedMutationError extends Error {
 type StartOrderPayload = { latitude: number; longitude: number; accuracy_meters?: number }
 type SaveResponsePayload = { task_id: string; response: unknown; notes: string | null; task_template_version: number }
 type AddMaterialPayload = {
-  material_id: string
   component_id: string | null
   sap_part_code: string | null
   action_type: string | null
@@ -57,7 +57,7 @@ type AddMaterialPayload = {
 }
 type RemoveMaterialPayload = { material_id: string }
 type RegisterAttachmentPayload = { attachment_id: string; task_id: string | null; category: string | null }
-type SaveSignaturePayload = { signer_name: string; signer_title: string | null; r2_key: string }
+type SaveSignaturePayload = { upload_id: string; signer_name: string; signer_title: string | null }
 
 type PayloadByType = {
   START_ORDER: StartOrderPayload
@@ -97,6 +97,21 @@ export const handlers: Record<MutationType, MutationHandler> = {
   REGISTER_ATTACHMENT: handleRegisterAttachment,
   SAVE_SIGNATURE: handleSaveSignature,
   COMPLETE_ORDER: handleCompleteOrder,
+}
+
+export type MutationTarget = { kind: 'task' | 'material'; id: string }
+
+export function targetForPayload(payload: ParsedMutationPayload, mutationId: string): MutationTarget | null {
+  switch (payload.type) {
+    case 'SAVE_RESPONSE':
+      return { kind: 'task', id: payload.value.task_id }
+    case 'ADD_MATERIAL':
+      return { kind: 'material', id: materialId(mutationId) }
+    case 'REMOVE_MATERIAL':
+      return { kind: 'material', id: payload.value.material_id }
+    default:
+      return null
+  }
 }
 
 async function handleStartOrder(context: HandlerContext): Promise<HandlerWrite> {
@@ -157,7 +172,7 @@ async function handleAddMaterial(context: HandlerContext): Promise<HandlerWrite>
               id, work_order_id, component_id, sap_part_code, action_type, description, quantity, unit, observation
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
-        payload.material_id, context.order.id, payload.component_id, payload.sap_part_code, payload.action_type,
+        materialId(context.mutation.mutation_id), context.order.id, payload.component_id, payload.sap_part_code, payload.action_type,
         payload.description, payload.quantity, payload.unit, payload.observation,
       ],
     }],
@@ -207,6 +222,16 @@ async function handleRegisterAttachment(context: HandlerContext): Promise<Handle
 
 async function handleSaveSignature(context: HandlerContext): Promise<HandlerWrite> {
   const payload = valueFor(context, 'SAVE_SIGNATURE')
+  const upload = (await context.transaction.execute({
+    sql: `SELECT r2_key, completed_at FROM mobile_uploads
+          WHERE id = ? AND user_id = ? AND device_id IS ? AND work_order_id = ?
+            AND upload_kind = 'SIGNATURE' AND destination_entity_type = 'WORK_ORDER_SIGNATURE'
+            AND destination_entity_id = ? AND completed_at IS NOT NULL`,
+    args: [payload.upload_id, context.userId, context.deviceId, context.order.id, context.order.id],
+  })).rows[0]
+  if (!upload || typeof upload.r2_key !== 'string' || typeof upload.completed_at !== 'string') {
+    throw new RejectedMutationError('Signature upload is not confirmed for this technician and work order')
+  }
   return {
     operation: 'SAVE_SIGNATURE',
     payload,
@@ -225,9 +250,9 @@ async function handleSaveSignature(context: HandlerContext): Promise<HandlerWrit
         context.order.id,
         payload.signer_name,
         payload.signer_title,
-        payload.r2_key,
-        context.mutation.occurred_at,
-        context.mutation.occurred_at,
+        upload.r2_key,
+        upload.completed_at,
+        upload.completed_at,
       ],
     }],
   }
@@ -306,7 +331,6 @@ function addMaterialPayload(payload: Record<string, unknown>): AddMaterialPayloa
   const quantity = finiteNumber(payload.quantity, 'quantity')
   if (quantity <= 0) throw rejected('quantity must be greater than zero')
   return {
-    material_id: nonEmptyString(payload.material_id, 'material_id'),
     component_id: optionalString(payload.component_id, 'component_id'),
     sap_part_code: optionalString(payload.sap_part_code, 'sap_part_code'),
     action_type: optionalString(payload.action_type, 'action_type'),
@@ -331,10 +355,14 @@ function registerAttachmentPayload(payload: Record<string, unknown>): RegisterAt
 
 function saveSignaturePayload(payload: Record<string, unknown>): SaveSignaturePayload {
   return {
+    upload_id: nonEmptyString(payload.upload_id, 'upload_id'),
     signer_name: nonEmptyString(payload.signer_name, 'signer_name'),
     signer_title: optionalString(payload.signer_title, 'signer_title'),
-    r2_key: nonEmptyString(payload.r2_key, 'r2_key'),
   }
+}
+
+function materialId(mutationId: string): string {
+  return `material:${mutationId}`
 }
 
 function validateResponse(responseType: unknown, optionsJson: unknown, response: unknown): void {

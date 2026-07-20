@@ -11,11 +11,14 @@ import type { MobileMutation, MutationType } from '@/lib/mobile/contracts'
 import { pushMutations } from '@/lib/mobile/sync/push-service'
 
 let client: Client | undefined
+let concurrentClient: Client | undefined
 let directory: string | undefined
 
 afterEach(async () => {
   client?.close()
+  concurrentClient?.close()
   client = undefined
+  concurrentClient = undefined
   if (directory) await rm(directory, { recursive: true, force: true })
   directory = undefined
 })
@@ -62,6 +65,26 @@ describe('mobile push synchronization', () => {
     expect(await scalar(client, 'SELECT COUNT(*) AS count FROM processed_mutations')).toBe(1)
   })
 
+  it('scopes idempotent replay to the authenticated technician', async () => {
+    client = await createPushDatabase()
+    await insertOrder(client, 'order-1')
+    await insertOrder(client, 'order-2', { technicianId: 'technician-2' })
+    const sharedId = id('a')
+
+    const first = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('START_ORDER', { latitude: 1, longitude: 2 }, { mutation_id: sharedId })],
+    }, { client })
+    const second = await pushMutations({
+      userId: 'technician-2', deviceId: 'device-2', mutations: [mutation('START_ORDER', { latitude: 3, longitude: 4 }, {
+        mutation_id: sharedId, work_order_id: 'order-2',
+      })],
+    }, { client })
+
+    expect(first[0]).toMatchObject({ status: 'applied', server_revision: 2 })
+    expect(second[0]).toMatchObject({ status: 'applied', server_revision: 2 })
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM processed_mutations WHERE mutation_id = ?', [sharedId])).toBe(2)
+  })
+
   it('rejects an order that has never belonged to the requesting technician', async () => {
     client = await createPushDatabase()
     await insertOrder(client, 'other-order', { technicianId: 'technician-2' })
@@ -90,7 +113,7 @@ describe('mobile push synchronization', () => {
     expect(response.map((item) => item.status)).toEqual(['applied', 'applied', 'rejected'])
     expect(await row(client, 'SELECT response_json, device_id, completed_at FROM work_order_task_responses WHERE work_order_task_id = ?', ['boolean-task']))
       .toMatchObject({ response_json: 'true', device_id: 'device-1', completed_at: '2026-07-20T10:00:00.000Z' })
-    expect(await row(client, 'SELECT description, quantity FROM work_order_materials WHERE id = ?', ['material-1']))
+    expect(await row(client, 'SELECT description, quantity FROM work_order_materials WHERE id = ?', [`material:${id('2')}`]))
       .toMatchObject({ description: 'Brake shoe', quantity: 2 })
     expect(await row(client, 'SELECT id FROM work_order_materials WHERE id = ?', ['material-bad'])).toBeUndefined()
   })
@@ -120,6 +143,41 @@ describe('mobile push synchronization', () => {
       .toMatchObject({ status: 'completed', completed_at: '2026-07-20T10:00:00.000Z' })
   })
 
+  it('derives signature storage and confirmation only from an authenticated confirmed signature upload', async () => {
+    client = await createPushDatabase()
+    await insertOrder(client, 'order-1')
+    await insertUpload(client, { id: 'signature-upload', userId: 'technician-1', deviceId: 'device-1', workOrderId: 'order-1' })
+
+    const [applied] = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('SAVE_SIGNATURE', {
+        upload_id: 'signature-upload', signer_name: 'Client', signer_title: 'Supervisor', r2_key: 'forged/key',
+      })],
+    }, { client })
+    const [forged] = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('SAVE_SIGNATURE', {
+        upload_id: 'missing-upload', signer_name: 'Client', r2_key: 'forged/key',
+      }, { mutation_id: id('b'), base_revision: 2 })],
+    }, { client })
+    await insertUpload(client, { id: 'other-user-upload', userId: 'technician-2', deviceId: 'device-2', workOrderId: 'order-1' })
+    const [crossUser] = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('SAVE_SIGNATURE', {
+        upload_id: 'other-user-upload', signer_name: 'Client', r2_key: 'forged/key',
+      }, { mutation_id: id('c'), base_revision: 2 })],
+    }, { client })
+    await insertOrder(client, 'order-2')
+    await insertUpload(client, { id: 'other-order-upload', userId: 'technician-1', deviceId: 'device-1', workOrderId: 'order-2' })
+    const [crossOrder] = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('SAVE_SIGNATURE', {
+        upload_id: 'other-order-upload', signer_name: 'Client', r2_key: 'forged/key',
+      }, { mutation_id: id('h'), base_revision: 2 })],
+    }, { client })
+
+    expect(applied).toMatchObject({ status: 'applied' })
+    expect(await row(client, 'SELECT r2_key, confirmed_at FROM work_order_signatures WHERE work_order_id = ?', ['order-1']))
+      .toMatchObject({ r2_key: 'uploads/signature-upload.png', confirmed_at: '2026-07-20T09:59:00.000Z' })
+    expect([forged.status, crossUser.status, crossOrder.status]).toEqual(['rejected', 'rejected', 'rejected'])
+  })
+
   it('merges an independent response from a stale revision while the order remains assigned', async () => {
     client = await createPushDatabase()
     await insertOrder(client, 'order-1', { revision: 3, status: 'assigned' })
@@ -131,6 +189,58 @@ describe('mobile push synchronization', () => {
 
     expect(result).toMatchObject({ status: 'applied', server_revision: 4 })
     expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_task_responses WHERE work_order_task_id = ?', ['text-task'])).toBe(1)
+  })
+
+  it('merges a different stale target while in progress but conflicts on the same task target', async () => {
+    client = await createPushDatabase()
+    await insertOrder(client, 'order-1', { revision: 3, status: 'in_progress' })
+    await insertTask(client, { id: 'task-a', responseType: 'TEXT' })
+    await insertTask(client, { id: 'task-b', responseType: 'TEXT' })
+    await client.execute({
+      sql: `INSERT INTO mobile_change_log (work_order_id, entity_type, entity_id, operation, revision, payload_json)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+      args: ['order-1', 'WORK_ORDER', 'order-1', 'SAVE_RESPONSE', 3, '{"target":{"kind":"task","id":"task-a"}}'],
+    })
+
+    const results = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [
+        mutation('SAVE_RESPONSE', { task_id: 'task-b', response: 'independent', task_template_version: 1 }, { base_revision: 1 }),
+        mutation('SAVE_RESPONSE', { task_id: 'task-a', response: 'same target', task_template_version: 1 }, { mutation_id: id('d'), base_revision: 1 }),
+      ],
+    }, { client })
+
+    expect(results.map((result) => result.status)).toEqual(['applied', 'conflict'])
+  })
+
+  it('rejects a material identifier collision without aborting later batch items', async () => {
+    client = await createPushDatabase()
+    await insertOrder(client, 'order-1')
+
+    const results = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [
+        mutation('ADD_MATERIAL', { material_id: 'attacker-id', description: 'First', quantity: 1 }),
+        mutation('ADD_MATERIAL', { material_id: 'attacker-id', description: 'Collision', quantity: 1 }, { mutation_id: id('e') }),
+        mutation('START_ORDER', { latitude: 1, longitude: 2 }, { mutation_id: id('f'), base_revision: 3 }),
+      ],
+    }, { client })
+
+    expect(results.map((result) => result.status)).toEqual(['applied', 'applied', 'applied'])
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_materials')).toBe(2)
+  })
+
+  it('serializes distinct local clients through the database and preserves both revisions', async () => {
+    client = await createPushDatabase()
+    concurrentClient = createClient({ url: `file:${join(directory!, 'push.db')}` })
+    await insertOrder(client, 'order-1')
+
+    const results = await Promise.all([
+      pushMutations({ userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('ADD_MATERIAL', { description: 'One', quantity: 1 })] }, { client }),
+      pushMutations({ userId: 'technician-1', deviceId: 'device-2', mutations: [mutation('ADD_MATERIAL', { description: 'Two', quantity: 1 }, { mutation_id: id('g') })] }, { client: concurrentClient }),
+    ])
+
+    expect(results.flat().map((result) => result.status)).toEqual(['applied', 'applied'])
+    expect((await row(client, 'SELECT server_revision FROM work_orders WHERE id = ?', ['order-1']))?.server_revision).toBe(3)
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_materials')).toBe(2)
   })
 
   it('preserves a response against changed task rules as a pending conflict', async () => {
@@ -222,7 +332,8 @@ async function createPushDatabase(): Promise<Client> {
       review_status TEXT NOT NULL DEFAULT 'none', started_at TEXT, completed_at TEXT, geolocation TEXT, updated_at TEXT
     )`,
     `CREATE TABLE processed_mutations (
-      id TEXT PRIMARY KEY, mutation_id TEXT NOT NULL UNIQUE, user_id TEXT, processed_at TEXT, response_json TEXT
+      id TEXT PRIMARY KEY, mutation_id TEXT NOT NULL, user_id TEXT NOT NULL, processed_at TEXT, response_json TEXT,
+      UNIQUE (user_id, mutation_id)
     )`,
     `CREATE TABLE work_order_conflicts (
       id TEXT PRIMARY KEY, work_order_id TEXT, mutation_id TEXT, client_revision INTEGER, server_revision INTEGER,
@@ -231,6 +342,9 @@ async function createPushDatabase(): Promise<Client> {
     `CREATE TABLE mobile_change_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT, work_order_id TEXT, entity_type TEXT, entity_id TEXT, operation TEXT,
       revision INTEGER, payload_json TEXT
+    )`,
+    `CREATE TABLE mobile_sync_locks (
+      lock_key TEXT PRIMARY KEY, lease_id TEXT NOT NULL, expires_at TEXT NOT NULL
     )`,
     `CREATE TABLE work_order_tasks (
       id TEXT PRIMARY KEY, work_order_id TEXT, response_type TEXT, required INTEGER, options_json TEXT,
@@ -251,8 +365,24 @@ async function createPushDatabase(): Promise<Client> {
       id TEXT PRIMARY KEY, work_order_id TEXT UNIQUE, signer_name TEXT, signer_title TEXT, r2_key TEXT,
       signed_at TEXT, confirmed_at TEXT
     )`,
+    `CREATE TABLE mobile_uploads (
+      id TEXT PRIMARY KEY, user_id TEXT, device_id TEXT, work_order_id TEXT, r2_key TEXT, upload_kind TEXT,
+      destination_entity_type TEXT, destination_entity_id TEXT, completed_at TEXT
+    )`,
   ], 'write')
   return database
+}
+
+async function insertUpload(database: Client, input: { id: string; userId: string; deviceId: string; workOrderId: string }): Promise<void> {
+  await database.execute({
+    sql: `INSERT INTO mobile_uploads (
+            id, user_id, device_id, work_order_id, r2_key, upload_kind, destination_entity_type, destination_entity_id, completed_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      input.id, input.userId, input.deviceId, input.workOrderId, `uploads/${input.id}.png`, 'SIGNATURE',
+      'WORK_ORDER_SIGNATURE', input.workOrderId, '2026-07-20T09:59:00.000Z',
+    ],
+  })
 }
 
 async function insertOrder(database: Client, id: string, overrides: Partial<{
