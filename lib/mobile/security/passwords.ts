@@ -8,6 +8,11 @@ const DERIVED_KEY_BYTES = 32
 const SCRYPT_MAX_MEMORY = 32 * 1024 * 1024
 const PASSWORD_HASH_PATTERN = /^scrypt\$16384\$8\$1\$([A-Za-z0-9_-]{22})\$([A-Za-z0-9_-]{43})$/
 
+type PasswordHash = {
+  salt: Buffer
+  derivedKey: Buffer
+}
+
 async function deriveKey(password: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     scrypt(password, salt, DERIVED_KEY_BYTES, {
@@ -33,28 +38,46 @@ export async function hashPassword(password: string): Promise<string> {
   return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString('base64url')}$${derivedKey.toString('base64url')}`
 }
 
-export function isPasswordHash(value: unknown): value is string {
-  return typeof value === 'string' && PASSWORD_HASH_PATTERN.test(value)
-}
-
-export async function verifyPassword(password: string, encoded: unknown): Promise<boolean> {
-  if (typeof password !== 'string' || !isPasswordHash(encoded)) {
-    return false
+function parsePasswordHash(value: unknown): PasswordHash | null {
+  if (typeof value !== 'string') {
+    return null
   }
 
-  const match = PASSWORD_HASH_PATTERN.exec(encoded)
+  const match = PASSWORD_HASH_PATTERN.exec(value)
   if (!match) {
-    return false
+    return null
   }
 
   const [, encodedSalt, encodedDerivedKey] = match
   const salt = Buffer.from(encodedSalt, 'base64url')
-  const expected = Buffer.from(encodedDerivedKey, 'base64url')
+  const derivedKey = Buffer.from(encodedDerivedKey, 'base64url')
 
-  if (salt.length !== SALT_BYTES || expected.length !== DERIVED_KEY_BYTES) {
+  if (
+    salt.length !== SALT_BYTES ||
+    derivedKey.length !== DERIVED_KEY_BYTES ||
+    salt.toString('base64url') !== encodedSalt ||
+    derivedKey.toString('base64url') !== encodedDerivedKey
+  ) {
+    return null
+  }
+
+  return { salt, derivedKey }
+}
+
+export function isPasswordHash(value: unknown): value is string {
+  return parsePasswordHash(value) !== null
+}
+
+export async function verifyPassword(password: string, encoded: unknown): Promise<boolean> {
+  if (typeof password !== 'string') {
     return false
   }
 
-  const actual = await deriveKey(password, salt)
-  return actual.length === expected.length && timingSafeEqual(actual, expected)
+  const passwordHash = parsePasswordHash(encoded)
+  if (!passwordHash) {
+    return false
+  }
+
+  const actual = await deriveKey(password, passwordHash.salt)
+  return actual.length === passwordHash.derivedKey.length && timingSafeEqual(actual, passwordHash.derivedKey)
 }

@@ -1,5 +1,6 @@
 import db from '../lib/db'
-import { hashPassword, isPasswordHash } from '../lib/mobile/security/passwords'
+import { hashPassword } from '../lib/mobile/security/passwords'
+import { shouldSkipPasswordMigration } from '../lib/mobile/security/password-migration'
 
 async function hashUserPasswords() {
   const result = await db.execute({
@@ -12,18 +13,15 @@ async function hashUserPasswords() {
 
   for (const row of result.rows) {
     const user = row as Record<string, unknown>
-    if (typeof user.password !== 'string') {
+    const password = user.password
+    if (shouldSkipPasswordMigration(password)) {
       skipped++
-      continue
-    }
-
-    if (isPasswordHash(user.password)) {
       continue
     }
 
     await db.execute({
       sql: 'UPDATE users SET password = ? WHERE id = ?',
-      args: [await hashPassword(user.password), String(user.id)],
+      args: [await hashPassword(password as string), String(user.id)],
     })
     migrated++
   }

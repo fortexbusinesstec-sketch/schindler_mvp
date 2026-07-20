@@ -19,6 +19,20 @@ describe('mobile security primitives', () => {
     await expect(verifyPassword('admin123', 'scrypt$16384$8$1$bad$bad')).resolves.toBe(false)
   })
 
+  it('rejects non-canonical Base64URL password hash segments', async () => {
+    const encoded = await hashPassword('admin123')
+    const parts = encoded.split('$')
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+    const salt = parts[4]
+    const finalCharacter = salt.at(-1)!
+    const nonCanonicalFinalCharacter = alphabet[alphabet.indexOf(finalCharacter) + 1]
+    parts[4] = `${salt.slice(0, -1)}${nonCanonicalFinalCharacter}`
+    const nonCanonical = parts.join('$')
+
+    expect(isPasswordHash(nonCanonical)).toBe(false)
+    await expect(verifyPassword('admin123', nonCanonical)).resolves.toBe(false)
+  })
+
   it('generates distinct tokens and persists only their hash', () => {
     const a = generateOpaqueToken()
     const b = generateOpaqueToken()
