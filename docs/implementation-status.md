@@ -1,0 +1,70 @@
+# Estado de implementación — Schindler Field
+
+Última actualización: 2026-07-20
+
+## Reanudación rápida
+
+- Rama activa: `codex/schindler-mobile-backend`
+- Worktree: `/Users/estebanmacbook/Document/Code/Vite/schindler_mvp/.worktrees/schindler-mobile-backend`
+- Objetivo actual: backend móvil seguro y offline-first para la futura app SwiftUI.
+- Especificación aprobada: `docs/superpowers/specs/2026-07-20-schindler-field-ios-design.md`
+- Plan en ejecución: `docs/superpowers/plans/2026-07-20-schindler-mobile-backend.md`
+- Estrategia: TDD, un subagente implementador y un revisor independiente por tarea.
+
+## Decisiones aprobadas
+
+- App exclusivamente iOS, nativa en SwiftUI, mínimo iOS 17.
+- Next.js queda para administración; la app reemplaza la vista web de técnicos.
+- Los técnicos solo ejecutan OTs asignadas y no pueden crearlas ni reprogramarlas.
+- El MVP no integra SAP; administración mantiene plantillas automáticas por componente/tipo de OT.
+- Trabajo offline con tareas, textos, valores, opciones, fotos condicionales, repuestos, GPS y firma obligatoria.
+- Repuestos sin control de stock.
+- Conflictos offline conservan la ejecución y quedan pendientes de revisión administrativa.
+- Distribución inicial por TestFlight.
+- Turso y R2 solo son accesibles desde el backend; sus secretos nunca llegan al iPhone.
+
+## Estado de tareas del backend
+
+| Tarea | Estado | Commit | Verificación |
+|---|---|---|---|
+| 1. Pruebas y contratos públicos | Completa; revisión limpia | `95cccba` | 4/4 Vitest, TypeScript, lint enfocado y build pasan |
+| 2. Esquema móvil idempotente | Siguiente | — | — |
+| 3. Passwords y tokens seguros | Pendiente | — | — |
+| 4. Autenticación móvil | Pendiente | — | — |
+| 5. Plantillas y snapshot de tareas | Pendiente | — | — |
+| 6. Sync pull autorizado | Pendiente | — | — |
+| 7. Sync push, idempotencia y conflictos | Pendiente | — | — |
+| 8. Cargas R2 seguras | Pendiente | — | — |
+| 9. Sesión web y cierre de APIs inseguras | Pendiente | — | — |
+| 10. Migración y flujo end-to-end | Pendiente | — | — |
+
+## Línea base conocida
+
+- Xcode `26.0.1`, Swift `6.2`.
+- Build Next.js base: pasa con Node 22.
+- Lint base: falla con 44 errores y 22 advertencias preexistentes en UI React; el usuario autorizó continuar exigiendo que el backend nuevo no agregue errores.
+- El shell global mezcla Node `20.11.1` con npm 11. Usar explícitamente:
+  - Node: `/Users/estebanmacbook/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node`
+  - npm CLI: `/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js`
+- El `.env` del worktree es un enlace local ignorado al `.env` del checkout principal. No documentar valores.
+- La conexión Turso había respondido previamente `401`; no ejecutar migraciones remotas hasta confirmar que URL/token corresponden a una base de desarrollo.
+- `npm audit` reporta 2 vulnerabilidades moderadas preexistentes y Next.js advierte sobre múltiples lockfiles por el worktree; no bloquearon Task 1.
+
+## Commits de preparación
+
+- `23847b3` — especificación de diseño.
+- `d7f21dc` — plan del backend móvil.
+- `9b861ea` — ignora worktrees y artefactos locales; punto de partida de la rama.
+
+## Próxima acción
+
+Generar el brief de Task 2, implementar primero las pruebas rojas del migrador, crear el esquema móvil idempotente y pasarlo por revisión independiente. No ejecutar aún ninguna migración contra Turso remoto.
+
+## Regla de actualización
+
+Después de cada tarea revisada:
+
+1. actualizar la fila con estado, rango de commits y pruebas;
+2. registrar decisiones o bloqueos nuevos;
+3. reemplazar `Próxima acción` con el siguiente paso concreto;
+4. hacer commit del estado para que otra sesión pueda continuar desde Git.
