@@ -29,8 +29,8 @@
 |---|---|---|---|
 | 1. Pruebas y contratos públicos | Completa; revisión limpia | `95cccba` | 4/4 Vitest, TypeScript, lint enfocado y build pasan |
 | 2. Esquema móvil idempotente | Completa; revisión limpia tras correcciones | `a37c974`, `88c560a` | 7/7 Vitest y TypeScript pasan; validación SQLite/libSQL local |
-| 3. Passwords y tokens seguros | Siguiente | — | — |
-| 4. Autenticación móvil | Pendiente | — | — |
+| 3. Passwords y tokens seguros | Completa; revisión limpia tras correcciones | `745fae3`, `5ab4e77` | 16/16 Vitest, TypeScript y lint enfocado pasan |
+| 4. Autenticación móvil | Siguiente | — | — |
 | 5. Plantillas y snapshot de tareas | Pendiente | — | — |
 | 6. Sync pull autorizado | Pendiente | — | — |
 | 7. Sync push, idempotencia y conflictos | Pendiente | — | — |
@@ -58,7 +58,7 @@
 
 ## Próxima acción
 
-Generar el brief de Task 3, implementar con TDD hashes scrypt y tokens opacos, actualizar login/seeds para no escribir plaintext y mantener la migración remota deshabilitada.
+Generar el brief de Task 4 e implementar con TDD el servicio de autenticación móvil, sesiones con rotación de tokens y rutas HTTP delgadas, sin ejecutar migraciones remotas.
 
 ## Regla de actualización
 
