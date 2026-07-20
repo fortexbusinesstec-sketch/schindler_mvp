@@ -33,8 +33,8 @@
 | 4. Autenticación móvil | Completa; revisión limpia tras correcciones | `1388413`, `92f60bd`, `f3fb3c2` | 36/36 Vitest, TypeScript, lint enfocado y build pasan |
 | 5. Plantillas y snapshot de tareas | Completa; revisión limpia tras corrección | `16ef9f0`, `5c30d9b` | 43/43 Vitest, TypeScript y build pasan; lint nuevo limpio |
 | 6. Sync pull autorizado | Completa; revisión limpia tras correcciones | `2c3cd48`, `10ff81a`, `4888294`, `1cc25f9` | 59/59 Vitest, TypeScript, lint enfocado y build pasan |
-| 7. Sync push, idempotencia y conflictos | Siguiente | — | — |
-| 8. Cargas R2 seguras | Pendiente | — | — |
+| 7. Sync push, idempotencia y conflictos | Completa; revisión limpia tras correcciones de seguridad | `abeec8d`, `d02ccda`, `327443a`, `e6128e9` | 83/83 Vitest, TypeScript, lint enfocado y build pasan |
+| 8. Cargas R2 seguras | Siguiente | — | — |
 | 9. Sesión web y cierre de APIs inseguras | Pendiente | — | — |
 | 10. Migración y flujo end-to-end | Pendiente | — | — |
 
@@ -58,7 +58,7 @@
 
 ## Próxima acción
 
-Generar el brief de Task 7 e implementar con TDD la subida offline idempotente, control de revisiones y preservación explícita de conflictos.
+Generar el brief de Task 8 e implementar con TDD el flujo seguro de cargas R2 para fotos y firmas, con confirmación de objeto y pertenencia a la OT.
 
 ## Regla de actualización
 
