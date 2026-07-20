@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
+import type { InValue } from '@libsql/client';
 import db from '@/lib/db';
+import { createWorkOrder, type CreateWorkOrderInput } from '@/lib/mobile/orders/work-order-service';
 
 export async function GET(request: Request) {
   try {
@@ -9,8 +11,6 @@ export async function GET(request: Request) {
     const costCenterId = searchParams.get('costCenterId');
     const status = searchParams.get('status');
     const workOrderType = searchParams.get('workOrderType');
-    const startDate = searchParams.get('startDate');
-    const endDate = searchParams.get('endDate');
     
     let sql = `
       SELECT 
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
       WHERE 1=1
     `;
     
-    const params: any[] = [];
+    const params: InValue[] = [];
     
     if (clientId) {
       sql += ` AND wo.client_id = ?`;
@@ -84,55 +84,17 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const data = await request.json();
-    
-    const {
-      work_order_type,
-      creation_source,
-      client_id,
-      cost_center_id,
-      equipment_id,
-      emergency_type,
-      emergency_justification,
-      corrective_justification,
-      sap_order_id,
-      assigned_technician_id,
-      status,
-      issued_by_notes,
-      visit_date_time,
-    } = data;
-    
-    const id = `WO-${Date.now()}-${Math.random().toString(36).substr(2, 4).toUpperCase()}`;
-    
-    await db.execute({
-      sql: `
-        INSERT INTO work_orders (
-          id, work_order_type, creation_source, client_id, cost_center_id, equipment_id,
-          emergency_type, emergency_justification, corrective_justification, sap_order_id,
-          assigned_technician_id, status, issued_by_notes, visit_date_time
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `,
-      args: [
-        id,
-        work_order_type,
-        creation_source,
-        client_id,
-        cost_center_id,
-        equipment_id,
-        emergency_type || null,
-        emergency_justification || null,
-        corrective_justification || null,
-        sap_order_id || null,
-        assigned_technician_id,
-        status || 'pending',
-        issued_by_notes || null,
-        visit_date_time || null
-      ]
-    });
+    const data: unknown = await request.json();
+    const input = parseWorkOrderInput(data);
+    if (!input) {
+      return NextResponse.json({ error: 'Invalid work order payload' }, { status: 400 });
+    }
+
+    const { workOrder } = await createWorkOrder(input);
     
     return NextResponse.json({ 
       success: true, 
-      workOrder: { id, ...data } 
+      workOrder,
     });
   } catch (error) {
     console.error('Error in POST /api/work-orders:', error);
@@ -141,4 +103,82 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
+}
+
+function parseWorkOrderInput(value: unknown): CreateWorkOrderInput | null {
+  if (!isRecord(value)) return null;
+
+  const workOrderType = stringFrom(value.work_order_type);
+  const creationSource = stringFrom(value.creation_source);
+  const clientId = requiredString(value.client_id);
+  const costCenterId = requiredString(value.cost_center_id);
+  const equipmentId = requiredString(value.equipment_id);
+  const technicianId = requiredString(value.assigned_technician_id);
+  if (!workOrderType || !creationSource || !clientId || !costCenterId || !equipmentId || !technicianId) return null;
+  if (!isOneOf(workOrderType, ['CORRECTIVE', 'EMERGENCY']) || !isOneOf(creationSource, ['CALL_CENTER', 'AHEAD', 'TECHNICIAN'])) return null;
+
+  const input: CreateWorkOrderInput = {
+    work_order_type: workOrderType,
+    creation_source: creationSource,
+    client_id: clientId,
+    cost_center_id: costCenterId,
+    equipment_id: equipmentId,
+    assigned_technician_id: technicianId,
+  };
+
+  if (!copyOptionalString(value, 'component_id', input)
+    || !copyOptionalString(value, 'action_type', input)
+    || !copyOptionalString(value, 'emergency_type', input)
+    || !copyOptionalString(value, 'emergency_justification', input)
+    || !copyOptionalString(value, 'corrective_justification', input)
+    || !copyOptionalString(value, 'sap_order_id', input)
+    || !copyOptionalString(value, 'issued_by_notes', input)
+    || !copyOptionalString(value, 'visit_date_time', input)
+    || !copyStatus(value, input)) return null;
+
+  if (input.work_order_type === 'CORRECTIVE') {
+    if (!requiredString(input.component_id) || !isOneOf(input.action_type, ['REPLACEMENT', 'REPAIR', 'SUPPLY']) || !requiredString(input.corrective_justification)) return null;
+  }
+
+  if (input.work_order_type === 'EMERGENCY') {
+    if (!isOneOf(input.emergency_type, ['ELEVATOR_STOPPED', 'TRAPPED_PERSONS', 'OTHER_INCIDENT']) || !requiredString(input.emergency_justification)) return null;
+  }
+
+  return input;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stringFrom(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function requiredString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+
+function copyOptionalString(
+  source: Record<string, unknown>,
+  key: 'component_id' | 'action_type' | 'emergency_type' | 'emergency_justification' | 'corrective_justification' | 'sap_order_id' | 'issued_by_notes' | 'visit_date_time',
+  target: CreateWorkOrderInput,
+): boolean {
+  if (!(key in source)) return true;
+  const value = source[key];
+  if (typeof value !== 'string' && value !== null) return false;
+  target[key] = value;
+  return true;
+}
+
+function copyStatus(source: Record<string, unknown>, target: CreateWorkOrderInput): boolean {
+  if (!('status' in source)) return true;
+  const status = source.status;
+  if (!isOneOf(status, ['pending', 'assigned', 'in_progress', 'completed', 'cancelled'])) return false;
+  target.status = status;
+  return true;
+}
+
+function isOneOf<T extends string>(value: unknown, options: readonly T[]): value is T {
+  return typeof value === 'string' && (options as readonly string[]).includes(value);
 }
