@@ -110,6 +110,58 @@ describe('mobile pull synchronization', () => {
     expect(second.work_orders.map((order) => order.id)).toEqual(['late'])
   })
 
+  it('does not emit a tombstone from assignment evidence committed after its frozen cursor', async () => {
+    client = await createPullDatabase()
+    await seedReferenceData(client)
+    await insertOrder(client, 'reassigned-late', { technicianId: 'technician-2' })
+    await client.execute({
+      sql: `INSERT INTO mobile_change_log (id, work_order_id, entity_type, entity_id, operation, revision, payload_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      args: [2, 'reassigned-late', 'WORK_ORDER', 'reassigned-late', 'UPDATE', 1, '{}'],
+    })
+
+    let releaseAfterUpperCursor!: () => void
+    const upperCursorRead = new Promise<void>((resolve) => { releaseAfterUpperCursor = resolve })
+    let insertedAssignmentEvidence = false
+    const interleavedClient: PullDatabase = {
+      execute: async (statement) => {
+        const sql = typeof statement === 'string' ? statement : statement.sql
+        if (sql === 'SELECT MAX(id) AS id FROM mobile_change_log WHERE id > ?') {
+          const result = await client!.execute(statement as { sql: string; args?: never[] })
+          releaseAfterUpperCursor()
+          return result
+        }
+        if (!insertedAssignmentEvidence && sql.includes('FROM mobile_change_log AS assignment')) {
+          await upperCursorRead
+          insertedAssignmentEvidence = true
+          await client!.batch([
+            {
+              sql: `INSERT INTO mobile_change_log (id, work_order_id, entity_type, entity_id, operation, revision, payload_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              args: [3, 'reassigned-late', 'WORK_ORDER', 'reassigned-late', 'CREATE', 1, '{"assigned_technician_id":"technician-1"}'],
+            },
+            {
+              sql: `INSERT INTO mobile_change_log (id, work_order_id, entity_type, entity_id, operation, revision, payload_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              args: [4, 'reassigned-late', 'WORK_ORDER', 'reassigned-late', 'REASSIGN', 2, '{"previous_assigned_technician_id":"technician-1","assigned_technician_id":"technician-2"}'],
+            },
+          ], 'write')
+        }
+        return client!.execute(statement as { sql: string; args?: never[] })
+      },
+    }
+
+    const first = await pullChanges({ userId: 'technician-1', cursor: 1 }, { client: interleavedClient })
+    expect(first.cursor).toBe(2)
+    expect(first.work_orders).toEqual([])
+    expect(first.deleted_work_order_ids).toEqual([])
+    expect(JSON.stringify(first)).not.toContain('reassigned-late')
+
+    const second = await pullChanges({ userId: 'technician-1', cursor: first.cursor }, { client: interleavedClient })
+    expect(second.cursor).toBe(4)
+    expect(second.deleted_work_order_ids).toEqual(['reassigned-late'])
+  })
+
   it('serializes a durable cancellation written after the cursor for its assigned technician', async () => {
     client = await createPullDatabase()
     await seedReferenceData(client)

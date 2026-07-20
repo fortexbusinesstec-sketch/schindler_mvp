@@ -178,6 +178,7 @@ async function reassignedWorkOrderIds(
     sql: `SELECT assignment.work_order_id, assignment.payload_json
           FROM mobile_change_log AS assignment
           WHERE assignment.work_order_id IS NOT NULL
+            AND assignment.id <= ?
             AND assignment.payload_json LIKE '%' || ? || '%'
             AND EXISTS (
               SELECT 1
@@ -193,7 +194,7 @@ async function reassignedWorkOrderIds(
                 AND work_orders.assigned_technician_id = ?
             )
           ORDER BY assignment.work_order_id, assignment.id`,
-    args: [userId, cursor, upperCursor, userId],
+    args: [upperCursor, userId, cursor, upperCursor, userId],
   })).rows
   return uniqueStrings(rows
     .filter((row) => wasAssignedTo(row.payload_json, userId))
