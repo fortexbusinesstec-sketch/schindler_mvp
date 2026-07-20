@@ -358,11 +358,6 @@ export default function WorkOrdersPage() {
       return;
     }
     
-    if (!correctiveForm.corrective_justification.trim()) {
-      toast.error('Por favor ingresa la justificación de la correctiva');
-      return;
-    }
-    
     const now = new Date();
     
     try {
