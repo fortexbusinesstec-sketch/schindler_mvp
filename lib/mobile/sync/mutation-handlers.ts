@@ -1,0 +1,410 @@
+import type { InStatement, Transaction } from '@libsql/client'
+
+import type { MobileMutation, MutationType } from '@/lib/mobile/contracts'
+
+export type OrderSnapshot = {
+  id: string
+  assignedTechnicianId: string
+  status: string
+  revision: number
+}
+
+export type MutationTransaction = Pick<Transaction, 'execute'>
+
+export type ParsedMutationPayload =
+  | { type: 'START_ORDER'; value: StartOrderPayload }
+  | { type: 'SAVE_RESPONSE'; value: SaveResponsePayload }
+  | { type: 'ADD_MATERIAL'; value: AddMaterialPayload }
+  | { type: 'REMOVE_MATERIAL'; value: RemoveMaterialPayload }
+  | { type: 'REGISTER_ATTACHMENT'; value: RegisterAttachmentPayload }
+  | { type: 'SAVE_SIGNATURE'; value: SaveSignaturePayload }
+  | { type: 'COMPLETE_ORDER'; value: Record<string, never> }
+
+export type HandlerContext = {
+  transaction: MutationTransaction
+  mutation: MobileMutation
+  payload: ParsedMutationPayload
+  order: OrderSnapshot
+  deviceId: string | null
+}
+
+export type HandlerWrite = {
+  operation: MutationType
+  payload: Record<string, unknown>
+  statements: InStatement[]
+}
+
+export type MutationHandler = (context: HandlerContext) => Promise<HandlerWrite>
+
+export class RejectedMutationError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'RejectedMutationError'
+  }
+}
+
+type StartOrderPayload = { latitude: number; longitude: number; accuracy_meters?: number }
+type SaveResponsePayload = { task_id: string; response: unknown; notes: string | null; task_template_version: number }
+type AddMaterialPayload = {
+  material_id: string
+  component_id: string | null
+  sap_part_code: string | null
+  action_type: string | null
+  description: string
+  quantity: number
+  unit: string | null
+  observation: string | null
+}
+type RemoveMaterialPayload = { material_id: string }
+type RegisterAttachmentPayload = { attachment_id: string; task_id: string | null; category: string | null }
+type SaveSignaturePayload = { signer_name: string; signer_title: string | null; r2_key: string }
+
+type PayloadByType = {
+  START_ORDER: StartOrderPayload
+  SAVE_RESPONSE: SaveResponsePayload
+  ADD_MATERIAL: AddMaterialPayload
+  REMOVE_MATERIAL: RemoveMaterialPayload
+  REGISTER_ATTACHMENT: RegisterAttachmentPayload
+  SAVE_SIGNATURE: SaveSignaturePayload
+  COMPLETE_ORDER: Record<string, never>
+}
+
+export function parseMutationPayload(mutation: MobileMutation): ParsedMutationPayload {
+  const payload = mutation.payload
+  switch (mutation.type) {
+    case 'START_ORDER':
+      return { type: mutation.type, value: startOrderPayload(payload) }
+    case 'SAVE_RESPONSE':
+      return { type: mutation.type, value: saveResponsePayload(payload) }
+    case 'ADD_MATERIAL':
+      return { type: mutation.type, value: addMaterialPayload(payload) }
+    case 'REMOVE_MATERIAL':
+      return { type: mutation.type, value: removeMaterialPayload(payload) }
+    case 'REGISTER_ATTACHMENT':
+      return { type: mutation.type, value: registerAttachmentPayload(payload) }
+    case 'SAVE_SIGNATURE':
+      return { type: mutation.type, value: saveSignaturePayload(payload) }
+    case 'COMPLETE_ORDER':
+      return { type: mutation.type, value: {} }
+  }
+}
+
+export const handlers: Record<MutationType, MutationHandler> = {
+  START_ORDER: handleStartOrder,
+  SAVE_RESPONSE: handleSaveResponse,
+  ADD_MATERIAL: handleAddMaterial,
+  REMOVE_MATERIAL: handleRemoveMaterial,
+  REGISTER_ATTACHMENT: handleRegisterAttachment,
+  SAVE_SIGNATURE: handleSaveSignature,
+  COMPLETE_ORDER: handleCompleteOrder,
+}
+
+async function handleStartOrder(context: HandlerContext): Promise<HandlerWrite> {
+  const payload = valueFor(context, 'START_ORDER')
+  return {
+    operation: 'START_ORDER',
+    payload,
+    statements: [{
+      sql: `UPDATE work_orders
+            SET status = 'in_progress', started_at = COALESCE(started_at, ?), geolocation = ?
+            WHERE id = ?`,
+      args: [context.mutation.occurred_at, JSON.stringify(payload), context.order.id],
+    }],
+  }
+}
+
+async function handleSaveResponse(context: HandlerContext): Promise<HandlerWrite> {
+  const payload = valueFor(context, 'SAVE_RESPONSE')
+  const task = (await context.transaction.execute({
+    sql: `SELECT id, response_type, options_json, template_version
+          FROM work_order_tasks
+          WHERE id = ? AND work_order_id = ?`,
+    args: [payload.task_id, context.order.id],
+  })).rows[0]
+  if (!task) throw new RejectedMutationError('Task does not belong to this work order')
+  if (numberValue(task.template_version) !== payload.task_template_version) {
+    throw new RejectedMutationError('Task rules have changed')
+  }
+  validateResponse(task.response_type, task.options_json, payload.response)
+
+  return {
+    operation: 'SAVE_RESPONSE',
+    payload,
+    statements: [{
+      sql: `INSERT INTO work_order_task_responses (
+              id, work_order_id, work_order_task_id, device_id, response_json, notes, completed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        `response:${context.mutation.mutation_id}`,
+        context.order.id,
+        payload.task_id,
+        context.deviceId,
+        JSON.stringify(payload.response),
+        payload.notes,
+        context.mutation.occurred_at,
+      ],
+    }],
+  }
+}
+
+async function handleAddMaterial(context: HandlerContext): Promise<HandlerWrite> {
+  const payload = valueFor(context, 'ADD_MATERIAL')
+  return {
+    operation: 'ADD_MATERIAL',
+    payload,
+    statements: [{
+      sql: `INSERT INTO work_order_materials (
+              id, work_order_id, component_id, sap_part_code, action_type, description, quantity, unit, observation
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        payload.material_id, context.order.id, payload.component_id, payload.sap_part_code, payload.action_type,
+        payload.description, payload.quantity, payload.unit, payload.observation,
+      ],
+    }],
+  }
+}
+
+async function handleRemoveMaterial(context: HandlerContext): Promise<HandlerWrite> {
+  const payload = valueFor(context, 'REMOVE_MATERIAL')
+  const material = (await context.transaction.execute({
+    sql: 'SELECT id FROM work_order_materials WHERE id = ? AND work_order_id = ?',
+    args: [payload.material_id, context.order.id],
+  })).rows[0]
+  if (!material) throw new RejectedMutationError('Material does not belong to this work order')
+  return {
+    operation: 'REMOVE_MATERIAL',
+    payload,
+    statements: [{ sql: 'DELETE FROM work_order_materials WHERE id = ? AND work_order_id = ?', args: [payload.material_id, context.order.id] }],
+  }
+}
+
+async function handleRegisterAttachment(context: HandlerContext): Promise<HandlerWrite> {
+  const payload = valueFor(context, 'REGISTER_ATTACHMENT')
+  const attachment = (await context.transaction.execute({
+    sql: `SELECT id FROM work_order_attachments
+          WHERE id = ? AND work_order_id = ? AND confirmed_at IS NOT NULL`,
+    args: [payload.attachment_id, context.order.id],
+  })).rows[0]
+  if (!attachment) throw new RejectedMutationError('Attachment is not confirmed for this work order')
+  if (payload.task_id !== null) {
+    const task = (await context.transaction.execute({
+      sql: 'SELECT id FROM work_order_tasks WHERE id = ? AND work_order_id = ?',
+      args: [payload.task_id, context.order.id],
+    })).rows[0]
+    if (!task) throw new RejectedMutationError('Task does not belong to this work order')
+  }
+  return {
+    operation: 'REGISTER_ATTACHMENT',
+    payload,
+    statements: [{
+      sql: `UPDATE work_order_attachments
+            SET work_order_task_id = COALESCE(?, work_order_task_id), category = COALESCE(?, category)
+            WHERE id = ? AND work_order_id = ?`,
+      args: [payload.task_id, payload.category, payload.attachment_id, context.order.id],
+    }],
+  }
+}
+
+async function handleSaveSignature(context: HandlerContext): Promise<HandlerWrite> {
+  const payload = valueFor(context, 'SAVE_SIGNATURE')
+  return {
+    operation: 'SAVE_SIGNATURE',
+    payload,
+    statements: [{
+      sql: `INSERT INTO work_order_signatures (
+              id, work_order_id, signer_name, signer_title, r2_key, signed_at, confirmed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(work_order_id) DO UPDATE SET
+              signer_name = excluded.signer_name,
+              signer_title = excluded.signer_title,
+              r2_key = excluded.r2_key,
+              signed_at = excluded.signed_at,
+              confirmed_at = excluded.confirmed_at`,
+      args: [
+        `signature:${context.mutation.mutation_id}`,
+        context.order.id,
+        payload.signer_name,
+        payload.signer_title,
+        payload.r2_key,
+        context.mutation.occurred_at,
+        context.mutation.occurred_at,
+      ],
+    }],
+  }
+}
+
+async function handleCompleteOrder(context: HandlerContext): Promise<HandlerWrite> {
+  const requiredResponse = (await context.transaction.execute({
+    sql: `SELECT 1 FROM work_order_tasks AS task
+          WHERE task.work_order_id = ? AND task.required = 1
+            AND NOT EXISTS (
+              SELECT 1 FROM work_order_task_responses AS response
+              WHERE response.work_order_task_id = task.id AND response.completed_at IS NOT NULL
+            ) LIMIT 1`,
+    args: [context.order.id],
+  })).rows[0]
+  if (requiredResponse) throw new RejectedMutationError('Required task responses are incomplete')
+
+  const requiredPhoto = (await context.transaction.execute({
+    sql: `SELECT 1 FROM work_order_tasks AS task
+          WHERE task.work_order_id = ? AND task.requires_photo = 1
+            AND NOT EXISTS (
+              SELECT 1 FROM work_order_attachments AS attachment
+              WHERE attachment.work_order_id = task.work_order_id
+                AND attachment.work_order_task_id = task.id
+                AND attachment.confirmed_at IS NOT NULL
+                AND (task.photo_category IS NULL OR attachment.category = task.photo_category)
+            ) LIMIT 1`,
+    args: [context.order.id],
+  })).rows[0]
+  if (requiredPhoto) throw new RejectedMutationError('Required task photos are incomplete')
+
+  const signature = (await context.transaction.execute({
+    sql: `SELECT 1 FROM work_order_signatures
+          WHERE work_order_id = ? AND confirmed_at IS NOT NULL LIMIT 1`,
+    args: [context.order.id],
+  })).rows[0]
+  if (!signature) throw new RejectedMutationError('A confirmed signature is required')
+
+  return {
+    operation: 'COMPLETE_ORDER',
+    payload: {},
+    statements: [{
+      sql: `UPDATE work_orders SET status = 'completed', completed_at = ? WHERE id = ?`,
+      args: [context.mutation.occurred_at, context.order.id],
+    }],
+  }
+}
+
+function valueFor<Type extends keyof PayloadByType>(
+  context: HandlerContext,
+  type: Type,
+): PayloadByType[Type] {
+  if (context.payload.type !== type) throw new Error(`Expected ${type} payload`)
+  return context.payload.value as PayloadByType[Type]
+}
+
+function startOrderPayload(payload: Record<string, unknown>): StartOrderPayload {
+  const latitude = finiteNumber(payload.latitude, 'latitude')
+  const longitude = finiteNumber(payload.longitude, 'longitude')
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) throw rejected('GPS coordinates are invalid')
+  const accuracy = optionalFiniteNumber(payload.accuracy_meters, 'accuracy_meters')
+  if (accuracy !== undefined && accuracy < 0) throw rejected('GPS accuracy must be non-negative')
+  return accuracy === undefined ? { latitude, longitude } : { latitude, longitude, accuracy_meters: accuracy }
+}
+
+function saveResponsePayload(payload: Record<string, unknown>): SaveResponsePayload {
+  return {
+    task_id: nonEmptyString(payload.task_id, 'task_id'),
+    response: requiredValue(payload.response, 'response'),
+    notes: optionalString(payload.notes, 'notes'),
+    task_template_version: nonNegativeInteger(payload.task_template_version, 'task_template_version'),
+  }
+}
+
+function addMaterialPayload(payload: Record<string, unknown>): AddMaterialPayload {
+  const quantity = finiteNumber(payload.quantity, 'quantity')
+  if (quantity <= 0) throw rejected('quantity must be greater than zero')
+  return {
+    material_id: nonEmptyString(payload.material_id, 'material_id'),
+    component_id: optionalString(payload.component_id, 'component_id'),
+    sap_part_code: optionalString(payload.sap_part_code, 'sap_part_code'),
+    action_type: optionalString(payload.action_type, 'action_type'),
+    description: nonEmptyString(payload.description, 'description'),
+    quantity,
+    unit: optionalString(payload.unit, 'unit'),
+    observation: optionalString(payload.observation, 'observation'),
+  }
+}
+
+function removeMaterialPayload(payload: Record<string, unknown>): RemoveMaterialPayload {
+  return { material_id: nonEmptyString(payload.material_id, 'material_id') }
+}
+
+function registerAttachmentPayload(payload: Record<string, unknown>): RegisterAttachmentPayload {
+  return {
+    attachment_id: nonEmptyString(payload.attachment_id, 'attachment_id'),
+    task_id: optionalString(payload.task_id, 'task_id'),
+    category: optionalString(payload.category, 'category'),
+  }
+}
+
+function saveSignaturePayload(payload: Record<string, unknown>): SaveSignaturePayload {
+  return {
+    signer_name: nonEmptyString(payload.signer_name, 'signer_name'),
+    signer_title: optionalString(payload.signer_title, 'signer_title'),
+    r2_key: nonEmptyString(payload.r2_key, 'r2_key'),
+  }
+}
+
+function validateResponse(responseType: unknown, optionsJson: unknown, response: unknown): void {
+  switch (responseType) {
+    case 'BOOLEAN':
+      if (typeof response !== 'boolean') throw rejected('Response must be a boolean')
+      return
+    case 'TEXT':
+      if (typeof response !== 'string') throw rejected('Response must be text')
+      return
+    case 'NUMBER':
+      if (typeof response !== 'number' || !Number.isFinite(response)) throw rejected('Response must be a finite number')
+      return
+    case 'SINGLE_CHOICE': {
+      if (typeof response !== 'string') throw rejected('Response must be a valid choice')
+      const options = stringOptions(optionsJson)
+      if (!options.includes(response)) throw rejected('Response must be a valid choice')
+      return
+    }
+    default:
+      throw rejected('Task response type is invalid')
+  }
+}
+
+function stringOptions(value: unknown): string[] {
+  if (typeof value !== 'string') return []
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return Array.isArray(parsed) && parsed.every((item) => typeof item === 'string') ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function requiredValue(value: unknown, field: string): unknown {
+  if (value === undefined || value === null) throw rejected(`${field} is required`)
+  return value
+}
+
+function nonEmptyString(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !value.trim()) throw rejected(`${field} is required`)
+  return value.trim()
+}
+
+function optionalString(value: unknown, field: string): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') throw rejected(`${field} must be a string`)
+  return value
+}
+
+function finiteNumber(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw rejected(`${field} must be a finite number`)
+  return value
+}
+
+function optionalFiniteNumber(value: unknown, field: string): number | undefined {
+  if (value === undefined) return undefined
+  return finiteNumber(value, field)
+}
+
+function nonNegativeInteger(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw rejected(`${field} must be a non-negative integer`)
+  return value
+}
+
+function numberValue(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Expected numeric server value')
+  return value
+}
+
+function rejected(message: string): RejectedMutationError {
+  return new RejectedMutationError(message)
+}
