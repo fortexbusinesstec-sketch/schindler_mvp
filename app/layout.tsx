@@ -1,6 +1,6 @@
-import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "sonner";
 
 const geistSans = Geist({
@@ -13,24 +13,14 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  title: "Schindler Center",
-  description: "Sistema de gestión de operaciones de Schindler",
-};
-
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col">
-        {children}
-        <Toaster position="top-center" richColors />
+    <html lang="es">
+      <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}>
+        <TooltipProvider>
+          {children}
+          <Toaster position="top-right" expand={false} richColors />
+        </TooltipProvider>
       </body>
     </html>
   );

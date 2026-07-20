@@ -147,11 +147,12 @@ http://localhost:3000/api/seed-db
 
 Si encuentras problemas de autenticación:
 
-1. Verifica la conexión a la base de datos visitando `/api/test-db`
+1. Visita `/api/clear-cookies` para limpiar cookies antiguas
 2. Inicializa la base de datos visitando `/api/init-db`
 3. Crea usuarios visitando `/api/create-users`
 4. Revisa los logs del servidor para detalles de autenticación
 5. Consulta el archivo `TROUBLESHOOTING.md` para más detalles
+6. Lee `COOKIE_FIX.md` para solucionar problemas de redirección automática
 
 ## Estructura del Proyecto
 

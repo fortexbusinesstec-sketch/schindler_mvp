@@ -4,9 +4,11 @@ export async function seedDatabase() {
   try {
     // Insertar tipos de equipos
     const typeEquipmentData = [
-      { id: '1', description: 'Ascensor' },
-      { id: '2', description: 'Escalera' },
-      { id: '3', description: 'Plataforma' },
+      { id: '1', description: 'Escalera' },
+      { id: '2', description: 'MontaCoches' },
+      { id: '3', description: 'MontaCargas' },
+      { id: '4', description: 'Pasajeros/Salvaescaleras' },
+      { id: '5', description: 'Camilleros' },
     ]
 
     for (const type of typeEquipmentData) {
@@ -18,15 +20,60 @@ export async function seedDatabase() {
 
     // Insertar modelos de equipos
     const modelData = [
-      { id: '1', description: 'Schindler 3300' },
-      { id: '2', description: 'Schindler 5500' },
-      { id: '3', description: 'Schindler 7000' },
+      { id: '1', description: 'Schindler' },
+      { id: '2', description: 'Schindler 3300' },
+      { id: '3', description: 'Schindler 5500' },
+      { id: '4', description: 'Schindler 7000' },
+      { id: '5', description: 'Schindler 9300 AE' },
+      { id: '6', description: 'Schindler 9700' },
     ]
 
     for (const model of modelData) {
       await db.execute({
         sql: 'INSERT OR IGNORE INTO model (id, description) VALUES (?, ?)',
         args: [model.id, model.description]
+      })
+    }
+
+    // Insertar modos de operación
+    const operationModeData = [
+      { id: '1', description: 'Simplex' },
+      { id: '2', description: 'Duplex' },
+      { id: '3', description: 'Triplex' },
+    ]
+
+    for (const mode of operationModeData) {
+      await db.execute({
+        sql: 'INSERT OR IGNORE INTO operation_mode (id, description) VALUES (?, ?)',
+        args: [mode.id, mode.description]
+      })
+    }
+
+    // Insertar ambientes
+    const environmentData = [
+      { id: '1', description: 'Interno' },
+      { id: '2', description: 'Externo' },
+      { id: '3', description: 'Semi-externo' },
+    ]
+
+    for (const env of environmentData) {
+      await db.execute({
+        sql: 'INSERT OR IGNORE INTO environment (id, description) VALUES (?, ?)',
+        args: [env.id, env.description]
+      })
+    }
+
+    // Insertar tipos de control
+    const controlTypeData = [
+      { id: '1', description: 'Simplex' },
+      { id: '2', description: 'Colectivo' },
+      { id: '3', description: 'VVVF' },
+    ]
+
+    for (const ct of controlTypeData) {
+      await db.execute({
+        sql: 'INSERT OR IGNORE INTO control_type (id, description) VALUES (?, ?)',
+        args: [ct.id, ct.description]
       })
     }
 
@@ -188,11 +235,15 @@ export async function seedDatabase() {
         cost_center_id: '1',
         code_sap_equipment: 'EQUIP-001',
         fabric_code: 'FAB-001',
-        type_equipment_id: '1',
-        model_id: '1',
+        type_equipment_id: '4',
+        model_id: '2',
+        operation_mode_id: '1',
+        environment_id: '1',
+        control_type_id: '3',
         capacity_kg: 1000,
         speed_ms: 1.5,
         stops: 10,
+        accesses: 10,
         floors: 10,
         basements: 1,
         status: 'OPERATIVO',
@@ -203,7 +254,7 @@ export async function seedDatabase() {
 
     for (const equipment of equipmentData) {
       await db.execute({
-        sql: 'INSERT OR IGNORE INTO equipment (id, cost_center_id, code_sap_equipment, fabric_code, type_equipment_id, model_id, capacity_kg, speed_ms, stops, floors, basements, status, id_plan, reference_photos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        sql: 'INSERT OR IGNORE INTO equipment (id, cost_center_id, code_sap_equipment, fabric_code, type_equipment_id, model_id, operation_mode_id, environment_id, control_type_id, capacity_kg, speed_ms, stops, accesses, floors, basements, status, id_plan, reference_photos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         args: [
           equipment.id,
           equipment.cost_center_id,
@@ -211,9 +262,13 @@ export async function seedDatabase() {
           equipment.fabric_code,
           equipment.type_equipment_id,
           equipment.model_id,
+          equipment.operation_mode_id,
+          equipment.environment_id,
+          equipment.control_type_id,
           equipment.capacity_kg,
           equipment.speed_ms,
           equipment.stops,
+          equipment.accesses,
           equipment.floors,
           equipment.basements,
           equipment.status,

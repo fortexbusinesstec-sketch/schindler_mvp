@@ -1,0 +1,122 @@
+/* Typography System for Schindler Center */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
+@layer base {
+  :root {
+    --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    
+    /* Font sizes with fluid scaling */
+    --text-xs: clamp(0.75rem, 0.73rem + 0.08vw, 0.8rem);
+    --text-sm: clamp(0.875rem, 0.85rem + 0.1vw, 0.95rem);
+    --text-base: clamp(1rem, 0.95rem + 0.18vw, 1.125rem);
+    --text-lg: clamp(1.125rem, 1.05rem + 0.27vw, 1.3rem);
+    --text-xl: clamp(1.25rem, 1.15rem + 0.45vw, 1.5rem);
+    --text-2xl: clamp(1.5rem, 1.35rem + 0.7vw, 1.875rem);
+    --text-3xl: clamp(1.875rem, 1.65rem + 1.05vw, 2.25rem);
+    --text-4xl: clamp(2.25rem, 1.95rem + 1.5vw, 3rem);
+  }
+  
+  html {
+    font-family: var(--font-sans);
+  }
+  
+  body {
+    @apply text-base font-normal text-slate-900;
+  }
+  
+  /* Heading styles */
+  h1, .h1 {
+    @apply text-4xl font-bold tracking-tight text-slate-900 mb-6;
+  }
+  
+  h2, .h2 {
+    @apply text-3xl font-bold tracking-tight text-slate-900 mb-5;
+  }
+  
+  h3, .h3 {
+    @apply text-2xl font-semibold tracking-tight text-slate-900 mb-4;
+  }
+  
+  h4, .h4 {
+    @apply text-xl font-semibold tracking-tight text-slate-900 mb-3;
+  }
+  
+  h5, .h5 {
+    @apply text-lg font-medium text-slate-900 mb-2;
+  }
+  
+  h6, .h6 {
+    @apply text-base font-medium text-slate-900 mb-2;
+  }
+  
+  /* Paragraph styles */
+  p, .p {
+    @apply mb-4 leading-relaxed text-slate-700;
+  }
+  
+  p.lead, .lead {
+    @apply text-lg text-slate-600 mb-6;
+  }
+  
+  /* Utility text classes */
+  .text-muted {
+    @apply text-slate-500;
+  }
+  
+  .text-accent {
+    @apply text-blue-600;
+  }
+  
+  .text-success {
+    @apply text-green-600;
+  }
+  
+  .text-warning {
+    @apply text-yellow-600;
+  }
+  
+  .text-error {
+    @apply text-red-600;
+  }
+  
+  /* Font weight utilities */
+  .font-light { font-weight: 300; }
+  .font-normal { font-weight: 400; }
+  .font-medium { font-weight: 500; }
+  .font-semibold { font-weight: 600; }
+  .font-bold { font-weight: 700; }
+  .font-extrabold { font-weight: 800; }
+  
+  /* Text alignment */
+  .text-left { text-align: left; }
+  .text-center { text-align: center; }
+  .text-right { text-align: right; }
+  .text-justify { text-align: justify; }
+  
+  /* Letter spacing */
+  .tracking-tight { letter-spacing: -0.015em; }
+  .tracking-normal { letter-spacing: 0; }
+  .tracking-wide { letter-spacing: 0.025em; }
+}
+
+/* Custom scrollbar */
+@layer components {
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background: hsl(215 20% 65%);
+    border-radius: 3px;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    background: hsl(215 20% 55%);
+  }
+}

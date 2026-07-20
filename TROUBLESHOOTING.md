@@ -55,6 +55,49 @@ Con los usuarios creados, intenta iniciar sesión:
 2. Email: `admin@schindler.com`
 3. Contraseña: `admin123`
 
+## Problema: Redirección Automática al Dashboard
+
+### Síntoma
+- Al entrar al localhost, va directamente al dashboard en lugar de.login
+- El dashboard aparece congelado
+
+### Solución Rápida
+
+```bash
+# 1. Limpia cookies manualmente
+http://localhost:3000/api/clear-cookies
+
+# 2. Visita la página principal
+http://localhost:3000
+
+# 3. Intenta iniciar sesión de nuevo
+http://localhost:3000/login
+```
+
+### Solución desde Login
+
+1. Ve a `http://localhost:3000/login`
+2. Encontrarás un botón "Limpiar sesión anterior" debajo del formulario
+3. Click en ese botón
+4. Intenta iniciar sesión de nuevo
+
+### Solución Completar
+
+```bash
+# 1. Detén el servidor (Ctrl+C)
+
+# 2. Limpia caché
+rm -rf .next
+
+# 3. Reinicia servidor
+npm run dev
+
+# 4. Visita la página principal (limpiará cookies automáticamente)
+http://localhost:3000
+```
+
+Ver `COOKIE_FIX.md` para más detalles detallados sobre este problema.
+
 ## Solución de Problemas Avanzada
 
 ### Ver Logs en Consola

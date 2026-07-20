@@ -44,6 +44,30 @@ export async function initializeDatabase() {
       )
     `);
 
+    // Tabla Operation Mode
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS operation_mode (
+        id TEXT PRIMARY KEY,
+        description TEXT NOT NULL
+      )
+    `);
+
+    // Tabla Environment
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS environment (
+        id TEXT PRIMARY KEY,
+        description TEXT NOT NULL
+      )
+    `);
+
+    // Tabla Control Type
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS control_type (
+        id TEXT PRIMARY KEY,
+        description TEXT NOT NULL
+      )
+    `);
+
     // Tabla Maintenance Plans
     await db.execute(`
       CREATE TABLE IF NOT EXISTS maintenance_plans (
@@ -64,17 +88,24 @@ export async function initializeDatabase() {
         fabric_code TEXT,
         type_equipment_id TEXT NOT NULL,
         model_id TEXT NOT NULL,
-        capacity_kg INTEGER,
-        speed_ms REAL,
-        stops INTEGER,
-        floors INTEGER,
-        basements INTEGER,
         status TEXT,
         id_plan TEXT,
         reference_photos TEXT DEFAULT '[]',
+        operation_mode_id TEXT,
+        environment_id TEXT,
+        control_type_id TEXT,
+        capacity_kg INTEGER,
+        speed_ms REAL,
+        stops INTEGER,
+        accesses INTEGER,
+        floors INTEGER,
+        basements INTEGER,
         FOREIGN KEY (cost_center_id) REFERENCES cost_center(id),
         FOREIGN KEY (type_equipment_id) REFERENCES type_equipment(id),
         FOREIGN KEY (model_id) REFERENCES model(id),
+        FOREIGN KEY (operation_mode_id) REFERENCES operation_mode(id),
+        FOREIGN KEY (environment_id) REFERENCES environment(id),
+        FOREIGN KEY (control_type_id) REFERENCES control_type(id),
         FOREIGN KEY (id_plan) REFERENCES maintenance_plans(id)
       )
     `);
@@ -103,6 +134,9 @@ export async function initializeDatabase() {
         description TEXT,
         functionality TEXT,
         maintenance_criteria TEXT,
+        risks TEXT,
+        is_critical INTEGER DEFAULT 0,
+        estimated_cost REAL,
         brand TEXT,
         is_active INTEGER DEFAULT 1
       )
@@ -113,84 +147,97 @@ export async function initializeDatabase() {
       CREATE TABLE IF NOT EXISTS work_orders (
         id TEXT PRIMARY KEY,
         work_order_type TEXT NOT NULL CHECK(work_order_type IN ('CORRECTIVE', 'EMERGENCY')),
-        creation_source TEXT NOT NULL CHECK(creation_source IN ('TECHNICIAN', 'CALL_CENTER', 'SAP')),
+        creation_source TEXT NOT NULL CHECK(creation_source IN ('CALL_CENTER', 'AHEAD', 'TECHNICIAN')),
+        client_id TEXT NOT NULL,
+        cost_center_id TEXT NOT NULL,
+        equipment_id TEXT NOT NULL,
         emergency_type TEXT CHECK(emergency_type IN ('ELEVATOR_STOPPED', 'TRAPPED_PERSONS', 'OTHER_INCIDENT')),
-        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'assigned', 'in_progress', 'completed', 'cancelled')),
+        emergency_justification TEXT,
+        corrective_justification TEXT,
+        derived_from_work_order_id TEXT,
         sap_order_id TEXT,
         assigned_technician_id TEXT NOT NULL,
+        created_by_user_id TEXT,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'assigned', 'in_progress', 'completed', 'cancelled')),
         issued_by_notes TEXT,
         signed_at TEXT,
         signature_url TEXT,
         device_info TEXT DEFAULT '{}',
-        created_at TEXT NOT NULL DEFAULT (datetime('now')),
-        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-        FOREIGN KEY (assigned_technician_id) REFERENCES users(id)
-      )
-    `);
-
-    // Tabla Work Order Equipments
-    await db.execute(`
-      CREATE TABLE IF NOT EXISTS work_order_equipments (
-        id TEXT PRIMARY KEY,
-        work_order_id TEXT NOT NULL,
-        equipment_id TEXT NOT NULL,
-        status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'in_progress', 'completed', 'skipped')),
-        skip_reason TEXT,
-        general_observations TEXT,
         geolocation TEXT DEFAULT '{}',
         started_at TEXT,
         completed_at TEXT,
-        created_at TEXT DEFAULT (datetime('now')),
-        FOREIGN KEY (work_order_id) REFERENCES work_orders(id),
-        FOREIGN KEY (equipment_id) REFERENCES equipment(id)
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY (client_id) REFERENCES client(id),
+        FOREIGN KEY (cost_center_id) REFERENCES cost_center(id),
+        FOREIGN KEY (equipment_id) REFERENCES equipment(id),
+        FOREIGN KEY (derived_from_work_order_id) REFERENCES work_orders(id),
+        FOREIGN KEY (assigned_technician_id) REFERENCES users(id),
+        FOREIGN KEY (created_by_user_id) REFERENCES users(id)
       )
     `);
 
-    // Tabla Work Order Tasks
-    await db.execute(`
-      CREATE TABLE IF NOT EXISTS work_order_tasks (
-        id TEXT PRIMARY KEY,
-        work_order_equipment_id TEXT NOT NULL,
-        task_description TEXT NOT NULL,
-        category TEXT,
-        is_critical INTEGER DEFAULT 0,
-        is_completed INTEGER DEFAULT 0,
-        observation TEXT,
-        evidence_photo_url TEXT,
-        requires_photo INTEGER DEFAULT 0,
-        completed_at TEXT,
-        created_at TEXT DEFAULT (datetime('now')),
-        approved_observation TEXT,
-        FOREIGN KEY (work_order_equipment_id) REFERENCES work_order_equipments(id)
-      )
-    `);
-
-    // Tabla Work Order Task Components
-    await db.execute(`
-      CREATE TABLE IF NOT EXISTS work_order_task_components (
-        id TEXT PRIMARY KEY,
-        work_order_task_id TEXT NOT NULL,
-        component_id TEXT NOT NULL,
-        quantity INTEGER DEFAULT 1,
-        action_type TEXT NOT NULL CHECK(action_type IN ('REPLACEMENT', 'REPAIR', 'SUPPLY')),
-        technician_notes TEXT,
-        created_at TEXT DEFAULT (datetime('now')),
-        FOREIGN KEY (work_order_task_id) REFERENCES work_order_tasks(id),
-        FOREIGN KEY (component_id) REFERENCES components(id)
-      )
-    `);
-
-    // Tabla Work Order Attachments
+    // Tabla Work Order Attachments (directo a OT)
     await db.execute(`
       CREATE TABLE IF NOT EXISTS work_order_attachments (
         id TEXT PRIMARY KEY,
-        work_order_equipment_id TEXT NOT NULL,
+        work_order_id TEXT NOT NULL,
         file_url TEXT NOT NULL,
         file_type TEXT DEFAULT 'IMAGE' CHECK(file_type IN ('IMAGE', 'VIDEO')),
         category TEXT DEFAULT 'GENERAL' CHECK(category IN ('BEFORE', 'DURING', 'AFTER', 'EMERGENCY_EVIDENCE')),
         description TEXT,
         uploaded_at TEXT DEFAULT (datetime('now')),
-        FOREIGN KEY (work_order_equipment_id) REFERENCES work_order_equipments(id)
+        FOREIGN KEY (work_order_id) REFERENCES work_orders(id)
+      )
+    `);
+
+    // Tabla Equipment Components
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS equipment_components (
+        id TEXT PRIMARY KEY,
+        equipment_id TEXT NOT NULL,
+        component_id TEXT NOT NULL,
+        installation_date TEXT,
+        current_status TEXT DEFAULT 'OK' CHECK(current_status IN ('OK', 'WORN', 'CRITICAL', 'REPLACED')),
+        remaining_life_months INTEGER,
+        last_inspection_date TEXT,
+        FOREIGN KEY (equipment_id) REFERENCES equipment(id),
+        FOREIGN KEY (component_id) REFERENCES components(id)
+      )
+    `);
+
+    // Tabla Component Tasks
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS component_tasks (
+        id TEXT PRIMARY KEY,
+        component_id TEXT NOT NULL,
+        task_description TEXT NOT NULL,
+        category TEXT,
+        is_critical INTEGER DEFAULT 0,
+        requires_photo INTEGER DEFAULT 0,
+        order_index INTEGER,
+        FOREIGN KEY (component_id) REFERENCES components(id)
+      )
+    `);
+
+    // Tabla Company Profile
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS company_profile (
+        id TEXT PRIMARY KEY,
+        company_name TEXT NOT NULL,
+        legal_name TEXT,
+        ruc TEXT,
+        logo_url TEXT,
+        address TEXT,
+        phone TEXT,
+        fax TEXT,
+        email TEXT,
+        website TEXT,
+        admin_name TEXT,
+        admin_title TEXT,
+        admin_signature_url TEXT,
+        report_header TEXT,
+        report_footer TEXT,
+        disclaimer_text TEXT
       )
     `);
 
