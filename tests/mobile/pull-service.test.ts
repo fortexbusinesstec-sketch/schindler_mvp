@@ -66,6 +66,39 @@ describe('mobile pull synchronization', () => {
     expect(response.cursor).toBe(3)
   })
 
+  it('serializes a cancellation written after the cursor for its assigned technician', async () => {
+    client = await createPullDatabase()
+    await seedReferenceData(client)
+    await insertOrder(client, 'cancelled', { status: 'cancelled' })
+    await insertChanges(client, ['cancelled'])
+
+    const response = await pullChanges({ userId: 'technician-1', cursor: 0 }, { client })
+
+    expect(response.work_orders).toEqual([])
+    const update = await client.execute({
+      sql: `INSERT INTO mobile_change_log (id, work_order_id, entity_type, entity_id, operation, revision, payload_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      args: [2, 'cancelled', 'WORK_ORDER', 'cancelled', 'UPDATE', 2, '{"status":"cancelled","assigned_technician_id":"technician-1"}'],
+    })
+    expect(update.rowsAffected).toBe(1)
+
+    const incremental = await pullChanges({ userId: 'technician-1', cursor: 1 }, { client })
+    expect(incremental.work_orders.map((order) => ({ id: order.id, status: order.status }))).toEqual([
+      { id: 'cancelled', status: 'cancelled' },
+    ])
+  })
+
+  it('advances through more than SQLite’s bind limit of unrelated changes without leaking them', async () => {
+    client = await createPullDatabase()
+    await insertUnrelatedChanges(client, 32_767)
+
+    const response = await pullChanges({ userId: 'technician-1', cursor: 1 }, { client })
+
+    expect(response.work_orders).toEqual([])
+    expect(response.deleted_work_order_ids).toEqual([])
+    expect(response.cursor).toBe(32_768)
+  })
+
   it('includes copied tasks, confirmed responses, materials, and confirmed attachments', async () => {
     client = await createPullDatabase()
     await seedReferenceData(client)
@@ -216,4 +249,22 @@ async function insertChanges(database: Client, workOrderIds: string[]): Promise<
           VALUES (?, ?, ?, ?, ?, ?, ?)`,
     args: [index + 1, workOrderId, 'WORK_ORDER', workOrderId, 'UPDATE', 1, '{}'],
   })), 'write')
+}
+
+async function insertUnrelatedChanges(database: Client, count: number): Promise<void> {
+  const chunkSize = 500
+  for (let offset = 0; offset < count; offset += chunkSize) {
+    const size = Math.min(chunkSize, count - offset)
+    const values = Array.from({ length: size }, () => '(?, ?, ?, ?, ?, ?, ?)').join(', ')
+    const args: Array<number | string> = []
+    for (let index = 0; index < size; index++) {
+      const id = offset + index + 2
+      args.push(id, `other-${id}`, 'WORK_ORDER', `other-${id}`, 'UPDATE', 1, '{}')
+    }
+    await database.execute({
+      sql: `INSERT INTO mobile_change_log (id, work_order_id, entity_type, entity_id, operation, revision, payload_json)
+            VALUES ${values}`,
+      args,
+    })
+  }
 }

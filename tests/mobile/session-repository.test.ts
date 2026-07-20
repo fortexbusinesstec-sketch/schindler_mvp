@@ -20,6 +20,32 @@ afterEach(async () => {
 })
 
 describe('SqlSessionRepository', () => {
+  it('rejects sessions immediately when the user is inactive or no longer a technician', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'schindler-mobile-session-guard-'))
+    client = createClient({ url: `file:${join(directory, 'sessions.db')}` })
+    await client.batch([
+      `CREATE TABLE users (
+        id TEXT PRIMARY KEY, full_name TEXT NOT NULL, email TEXT, role TEXT NOT NULL,
+        password TEXT, is_active INTEGER NOT NULL
+      )`,
+      `CREATE TABLE mobile_sessions (
+        id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL, device_id TEXT,
+        expires_at TEXT NOT NULL, revoked_at TEXT, last_used_at TEXT
+      )`,
+      { sql: 'INSERT INTO users (id, full_name, role, is_active) VALUES (?, ?, ?, ?)', args: ['active-tech', 'Active Technician', 'TECHNICIAN', 1] },
+      { sql: 'INSERT INTO users (id, full_name, role, is_active) VALUES (?, ?, ?, ?)', args: ['inactive-tech', 'Inactive Technician', 'TECHNICIAN', 0] },
+      { sql: 'INSERT INTO users (id, full_name, role, is_active) VALUES (?, ?, ?, ?)', args: ['demoted-tech', 'Demoted Technician', 'ADMIN', 1] },
+      { sql: 'INSERT INTO mobile_sessions (id, token_hash, user_id, expires_at) VALUES (?, ?, ?, ?)', args: ['access:active', 'active-hash', 'active-tech', '2026-07-20T12:15:00.000Z'] },
+      { sql: 'INSERT INTO mobile_sessions (id, token_hash, user_id, expires_at) VALUES (?, ?, ?, ?)', args: ['access:inactive', 'inactive-hash', 'inactive-tech', '2026-07-20T12:15:00.000Z'] },
+      { sql: 'INSERT INTO mobile_sessions (id, token_hash, user_id, expires_at) VALUES (?, ?, ?, ?)', args: ['access:demoted', 'demoted-hash', 'demoted-tech', '2026-07-20T12:15:00.000Z'] },
+    ], 'write')
+    const repository = new SqlSessionRepository(client)
+
+    await expect(repository.findActiveSessionByTokenHash('active-hash', '2026-07-20T12:00:00.000Z')).resolves.toMatchObject({ userId: 'active-tech' })
+    await expect(repository.findActiveSessionByTokenHash('inactive-hash', '2026-07-20T12:00:00.000Z')).resolves.toBeNull()
+    await expect(repository.findActiveSessionByTokenHash('demoted-hash', '2026-07-20T12:00:00.000Z')).resolves.toBeNull()
+  })
+
   it('allows only one concurrent rotation and leaves no partial session pairs', async () => {
     directory = await mkdtemp(join(tmpdir(), 'schindler-mobile-auth-'))
     client = createClient({ url: `file:${join(directory, 'sessions.db')}` })

@@ -45,11 +45,15 @@ export class SqlSessionRepository implements SessionRepository {
 
   async findActiveSessionByTokenHash(tokenHash: string, now: string): Promise<MobileSession | null> {
     const result = await this.client.execute({
-      sql: `SELECT id, token_hash, user_id, device_id, expires_at, revoked_at
+      sql: `SELECT mobile_sessions.id, mobile_sessions.token_hash, mobile_sessions.user_id,
+                   mobile_sessions.device_id, mobile_sessions.expires_at, mobile_sessions.revoked_at
             FROM mobile_sessions
-            WHERE token_hash = ?
-              AND revoked_at IS NULL
-              AND expires_at > ?
+            JOIN users ON users.id = mobile_sessions.user_id
+            WHERE mobile_sessions.token_hash = ?
+              AND mobile_sessions.revoked_at IS NULL
+              AND mobile_sessions.expires_at > ?
+              AND users.is_active = 1
+              AND users.role = 'TECHNICIAN'
             LIMIT 1`,
       args: [tokenHash, now],
     })

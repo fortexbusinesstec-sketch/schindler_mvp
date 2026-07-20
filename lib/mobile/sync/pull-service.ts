@@ -59,6 +59,7 @@ export interface PullChangesOptions {
 }
 
 const ACTIVE_STATUSES = ['pending', 'assigned', 'in_progress'] as const
+const BIND_CHUNK_SIZE = 500
 
 export async function pullChanges(
   input: PullChangesInput,
@@ -80,14 +81,14 @@ export async function pullChanges(
     }
   }
 
-  const changes = await changesSince(client, input.cursor)
-  const changedIds = uniqueStrings(changes.map((change) => nullableString(change.work_order_id)))
-  const orders = await currentAssignedWorkOrders(client, input.userId, changedIds)
-  const assignedIds = new Set(orders.map((order) => requiredString(order.id, 'work_orders.id')))
-  const deletedWorkOrderIds = await reassignedWorkOrderIds(client, input.userId, input.cursor, changedIds, assignedIds)
+  const [orders, deletedWorkOrderIds, cursor] = await Promise.all([
+    incrementalWorkOrders(client, input.userId, input.cursor),
+    reassignedWorkOrderIds(client, input.userId, input.cursor),
+    maximumChangeIdSince(client, input.cursor),
+  ])
 
   return {
-    cursor: maximumId(changes) ?? input.cursor,
+    cursor,
     server_time: serverTime,
     work_orders: await serializeOrders(client, orders),
     deleted_work_order_ids: deletedWorkOrderIds,
@@ -107,20 +108,22 @@ async function initialWorkOrders(client: PullDatabase, userId: string, cutoff: s
   })).rows
 }
 
-async function currentAssignedWorkOrders(
+async function incrementalWorkOrders(
   client: PullDatabase,
   userId: string,
-  workOrderIds: string[],
+  cursor: number,
 ): Promise<Array<Record<string, unknown>>> {
-  if (workOrderIds.length === 0) return []
-
-  const placeholders = workOrderIds.map(() => '?').join(', ')
   return (await client.execute({
     sql: `${workOrderSelect}
           WHERE work_orders.assigned_technician_id = ?
-            AND work_orders.id IN (${placeholders})
+            AND EXISTS (
+              SELECT 1
+              FROM mobile_change_log AS changed
+              WHERE changed.work_order_id = work_orders.id
+                AND changed.id > ?
+            )
           ORDER BY work_orders.id`,
-    args: [userId, ...workOrderIds],
+    args: [userId, cursor],
   })).rows
 }
 
@@ -150,54 +153,47 @@ JOIN equipment ON equipment.id = work_orders.equipment_id
 LEFT JOIN type_equipment ON type_equipment.id = equipment.type_equipment_id
 LEFT JOIN components ON components.id = work_orders.component_id`
 
-async function changesSince(client: PullDatabase, cursor: number): Promise<Array<Record<string, unknown>>> {
-  return (await client.execute({
-    sql: `SELECT id, work_order_id
-          FROM mobile_change_log
-          WHERE id > ?
-          ORDER BY id`,
-    args: [cursor],
-  })).rows
-}
-
 async function maximumChangeId(client: PullDatabase, fallback: number): Promise<number> {
   const row = (await client.execute('SELECT MAX(id) AS id FROM mobile_change_log')).rows[0]
   return row ? nullableInteger(row.id) ?? fallback : fallback
+}
+
+async function maximumChangeIdSince(client: PullDatabase, cursor: number): Promise<number> {
+  const row = (await client.execute({
+    sql: 'SELECT MAX(id) AS id FROM mobile_change_log WHERE id > ?',
+    args: [cursor],
+  })).rows[0]
+  return row ? nullableInteger(row.id) ?? cursor : cursor
 }
 
 async function reassignedWorkOrderIds(
   client: PullDatabase,
   userId: string,
   cursor: number,
-  changedIds: string[],
-  currentlyAssignedIds: ReadonlySet<string>,
 ): Promise<string[]> {
-  const deleted: string[] = []
-  for (const workOrderId of changedIds) {
-    if (currentlyAssignedIds.has(workOrderId)) continue
-
-    const history = await client.execute({
-      sql: `SELECT payload_json
-            FROM mobile_change_log
-            WHERE work_order_id = ?
-              AND id <= ?
-            ORDER BY id`,
-      args: [workOrderId, cursor],
-    })
-    const change = await client.execute({
-      sql: `SELECT payload_json
-            FROM mobile_change_log
-            WHERE work_order_id = ?
-              AND id > ?
-            ORDER BY id`,
-      args: [workOrderId, cursor],
-    })
-
-    if ([...history.rows, ...change.rows].some((row) => wasAssignedTo(row.payload_json, userId))) {
-      deleted.push(workOrderId)
-    }
-  }
-  return deleted
+  const rows = (await client.execute({
+    sql: `SELECT assignment.work_order_id, assignment.payload_json
+          FROM mobile_change_log AS assignment
+          WHERE assignment.work_order_id IS NOT NULL
+            AND assignment.payload_json LIKE '%' || ? || '%'
+            AND EXISTS (
+              SELECT 1
+              FROM mobile_change_log AS changed
+              WHERE changed.work_order_id = assignment.work_order_id
+                AND changed.id > ?
+            )
+            AND NOT EXISTS (
+              SELECT 1
+              FROM work_orders
+              WHERE work_orders.id = assignment.work_order_id
+                AND work_orders.assigned_technician_id = ?
+            )
+          ORDER BY assignment.work_order_id, assignment.id`,
+    args: [userId, cursor, userId],
+  })).rows
+  return uniqueStrings(rows
+    .filter((row) => wasAssignedTo(row.payload_json, userId))
+    .map((row) => nullableString(row.work_order_id)))
 }
 
 function wasAssignedTo(payloadJson: unknown, userId: string): boolean {
@@ -223,6 +219,18 @@ async function serializeOrders(
   const ids = orders.map((order) => order.id)
   if (ids.length === 0) return orders
 
+  for (const idsChunk of chunks(ids, BIND_CHUNK_SIZE)) {
+    await serializeOrderChildren(client, byId, idsChunk)
+  }
+
+  return orders
+}
+
+async function serializeOrderChildren(
+  client: PullDatabase,
+  byId: Map<string, MobilePullWorkOrderPayload>,
+  ids: string[],
+): Promise<void> {
   const placeholders = ids.map(() => '?').join(', ')
   const [taskResult, responseResult, materialResult, attachmentResult] = await Promise.all([
     client.execute({
@@ -316,7 +324,6 @@ async function serializeOrders(
     })
   }
 
-  return orders
 }
 
 function toWorkOrder(row: Record<string, unknown>): MobilePullWorkOrderPayload {
@@ -351,17 +358,16 @@ function toWorkOrder(row: Record<string, unknown>): MobilePullWorkOrderPayload {
   }
 }
 
-function maximumId(rows: Array<Record<string, unknown>>): number | null {
-  let max: number | null = null
-  for (const row of rows) {
-    const id = nullableInteger(row.id)
-    if (id !== null && (max === null || id > max)) max = id
-  }
-  return max
-}
-
 function uniqueStrings(values: Array<string | null>): string[] {
   return [...new Set(values.filter((value): value is string => value !== null))]
+}
+
+function chunks<T>(items: T[], size: number): T[][] {
+  const result: T[][] = []
+  for (let index = 0; index < items.length; index += size) {
+    result.push(items.slice(index, index + size))
+  }
+  return result
 }
 
 function requiredString(value: unknown, field: string): string {

@@ -53,17 +53,62 @@ export async function PUT(
   try {
     const { id } = await params;
     const data = await request.json();
-    
     const { status, visit_date_time, technician_observations } = data;
-    
-    await db.execute({
-      sql: `
-        UPDATE work_orders 
-        SET status = ?, visit_date_time = ?, technician_observations = ?
-        WHERE id = ?
-      `,
-      args: [status, visit_date_time || null, technician_observations || null, id]
-    });
+    const transaction = await db.transaction('write');
+
+    try {
+      const existing = await transaction.execute({
+        sql: `SELECT assigned_technician_id, server_revision
+              FROM work_orders
+              WHERE id = ?`,
+        args: [id],
+      });
+      const current = existing.rows[0];
+
+      if (current) {
+        const previousTechnicianId = typeof current.assigned_technician_id === 'string'
+          ? current.assigned_technician_id
+          : null;
+        const assignedTechnicianId = typeof data.assigned_technician_id === 'string'
+          ? data.assigned_technician_id
+          : previousTechnicianId;
+        const currentRevision = integerOr(current.server_revision, 1);
+        const nextRevision = currentRevision + 1;
+        const updatedAt = new Date().toISOString();
+
+        await transaction.execute({
+          sql: `UPDATE work_orders
+                SET status = ?, visit_date_time = ?, technician_observations = ?,
+                    assigned_technician_id = ?, server_revision = server_revision + 1, updated_at = ?
+                WHERE id = ?`,
+          args: [status, visit_date_time || null, technician_observations || null, assignedTechnicianId, updatedAt, id],
+        });
+        await transaction.execute({
+          sql: `INSERT INTO mobile_change_log (
+                  work_order_id, entity_type, entity_id, operation, revision, payload_json
+                ) VALUES (?, ?, ?, ?, ?, ?)`,
+          args: [
+            id,
+            'WORK_ORDER',
+            id,
+            'UPDATE',
+            nextRevision,
+            JSON.stringify({
+              status,
+              assigned_technician_id: assignedTechnicianId,
+              previous_assigned_technician_id: previousTechnicianId,
+            }),
+          ],
+        });
+      }
+
+      await transaction.commit();
+    } catch (error) {
+      if (!transaction.closed) await transaction.rollback();
+      throw error;
+    } finally {
+      if (!transaction.closed) transaction.close();
+    }
     
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -73,6 +118,12 @@ export async function PUT(
       { status: 500 }
     );
   }
+}
+
+function integerOr(value: unknown, fallback: number): number {
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return value;
+  if (typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value)) return Number(value);
+  return fallback;
 }
 
 export async function DELETE(
