@@ -32,8 +32,8 @@
 | 3. Passwords y tokens seguros | Completa; revisión limpia tras correcciones | `745fae3`, `5ab4e77` | 16/16 Vitest, TypeScript y lint enfocado pasan |
 | 4. Autenticación móvil | Completa; revisión limpia tras correcciones | `1388413`, `92f60bd`, `f3fb3c2` | 36/36 Vitest, TypeScript, lint enfocado y build pasan |
 | 5. Plantillas y snapshot de tareas | Completa; revisión limpia tras corrección | `16ef9f0`, `5c30d9b` | 43/43 Vitest, TypeScript y build pasan; lint nuevo limpio |
-| 6. Sync pull autorizado | Siguiente | — | — |
-| 7. Sync push, idempotencia y conflictos | Pendiente | — | — |
+| 6. Sync pull autorizado | Completa; revisión limpia tras correcciones | `2c3cd48`, `10ff81a`, `4888294`, `1cc25f9` | 59/59 Vitest, TypeScript, lint enfocado y build pasan |
+| 7. Sync push, idempotencia y conflictos | Siguiente | — | — |
 | 8. Cargas R2 seguras | Pendiente | — | — |
 | 9. Sesión web y cierre de APIs inseguras | Pendiente | — | — |
 | 10. Migración y flujo end-to-end | Pendiente | — | — |
@@ -58,7 +58,7 @@
 
 ## Próxima acción
 
-Generar el brief de Task 6 e implementar con TDD la descarga incremental autorizada para que cada técnico reciba únicamente sus OTs y datos relacionados.
+Generar el brief de Task 7 e implementar con TDD la subida offline idempotente, control de revisiones y preservación explícita de conflictos.
 
 ## Regla de actualización
 
