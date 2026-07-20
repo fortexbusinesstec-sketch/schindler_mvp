@@ -25,7 +25,9 @@ export interface PushMutationsInput {
 export interface PushMutationsOptions {
   client?: PushDatabase
   createId?: () => string
+  /** Retained for compatibility; write-lease timing is database-authoritative. */
   now?: () => Date
+  monotonicNow?: () => number
   sleep?: (milliseconds: number) => Promise<void>
   leaseTtlMs?: number
   maxLeaseWaitMs?: number
@@ -44,7 +46,7 @@ export class MobileSyncBusyError extends Error {
 }
 
 type PushRuntime = {
-  now: () => Date
+  monotonicNow: () => number
   sleep: (milliseconds: number) => Promise<void>
   leaseTtlMs: number
   maxLeaseWaitMs: number
@@ -57,7 +59,7 @@ export async function pushMutations(
   const client = options.client ?? db
   const createId = options.createId ?? randomUUID
   const runtime: PushRuntime = {
-    now: options.now ?? (() => new Date()),
+    monotonicNow: options.monotonicNow ?? (() => globalThis.performance.now()),
     sleep: options.sleep ?? ((milliseconds) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds))),
     leaseTtlMs: options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS,
     maxLeaseWaitMs: options.maxLeaseWaitMs ?? DEFAULT_MAX_LEASE_WAIT_MS,
@@ -105,37 +107,46 @@ async function pushOneWithRetry(
 }
 
 async function acquireWriteLease(client: PushDatabase, leaseId: string, runtime: PushRuntime): Promise<void> {
-  const startedAt = runtime.now().getTime()
+  const startedAt = runtime.monotonicNow()
   while (true) {
     try {
-      const now = runtime.now()
-      if (now.getTime() - startedAt >= runtime.maxLeaseWaitMs) throw new MobileSyncBusyError()
-      const expiresAt = new Date(now.getTime() + runtime.leaseTtlMs).toISOString()
+      if (runtime.monotonicNow() - startedAt >= runtime.maxLeaseWaitMs) throw new MobileSyncBusyError()
       const inserted = await client.execute({
-        sql: 'INSERT OR IGNORE INTO mobile_sync_locks (lock_key, lease_id, expires_at) VALUES (?, ?, ?)',
-        args: [LOCK_KEY, leaseId, expiresAt],
+        sql: `INSERT OR IGNORE INTO mobile_sync_locks (lock_key, lease_id, expires_at)
+              VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', julianday('now') + (? / 86400000.0)))`,
+        args: [LOCK_KEY, leaseId, runtime.leaseTtlMs],
       })
       if (inserted.rowsAffected === 1) return
       const takenOver = await client.execute({
-        sql: `UPDATE mobile_sync_locks SET lease_id = ?, expires_at = ?
-              WHERE lock_key = ? AND expires_at <= ?`,
-        args: [leaseId, expiresAt, LOCK_KEY, now.toISOString()],
+        sql: `UPDATE mobile_sync_locks
+              SET lease_id = ?, expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', julianday('now') + (? / 86400000.0))
+              WHERE lock_key = ? AND expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+        args: [leaseId, runtime.leaseTtlMs, LOCK_KEY],
       })
       if (takenOver.rowsAffected === 1) return
     } catch (error) {
       if (error instanceof MobileSyncBusyError) throw error
       if (!isRetriableWriteError(error)) throw error
     }
-    const now = runtime.now()
-    const remainingBudget = runtime.maxLeaseWaitMs - (now.getTime() - startedAt)
+    const remainingBudget = runtime.maxLeaseWaitMs - (runtime.monotonicNow() - startedAt)
     if (remainingBudget <= 0) throw new MobileSyncBusyError()
-    const lease = await client.execute({ sql: 'SELECT expires_at FROM mobile_sync_locks WHERE lock_key = ?', args: [LOCK_KEY] })
-    const expiresAt = lease.rows[0]?.expires_at
-    const observedDelay = typeof expiresAt === 'string' && Number.isFinite(Date.parse(expiresAt))
-      ? Math.max(1, Date.parse(expiresAt) - now.getTime())
-      : 10
+    const lease = await client.execute({
+      sql: `SELECT MAX(1, CAST((julianday(expires_at) - julianday('now')) * 86400000 AS INTEGER)) AS wait_ms
+            FROM mobile_sync_locks WHERE lock_key = ?`,
+      args: [LOCK_KEY],
+    })
+    const observedDelay = numberValue(lease.rows[0]?.wait_ms) ?? 10
     await runtime.sleep(Math.min(observedDelay, remainingBudget, 25))
   }
+}
+
+function numberValue(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string') {
+    const parsed = Number(value)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return null
 }
 
 async function releaseWriteLease(client: PushDatabase, leaseId: string, runtime: PushRuntime): Promise<void> {

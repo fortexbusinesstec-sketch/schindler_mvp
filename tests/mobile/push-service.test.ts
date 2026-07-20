@@ -117,42 +117,69 @@ describe('mobile push synchronization', () => {
     expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_signatures')).toBe(2)
   })
 
-  it('waits for an observed near-expiry write lease using injected time', async () => {
+  it('recovers an expired write lease using database time', async () => {
     client = await createPushDatabase()
     await insertOrder(client, 'order-1')
-    let now = new Date('2026-07-20T10:00:00.000Z')
     await client.execute({
       sql: 'INSERT INTO mobile_sync_locks (lock_key, lease_id, expires_at) VALUES (?, ?, ?)',
-      args: ['mobile-push-write', 'crashed-writer', new Date(now.getTime() + 20).toISOString()],
+      args: ['mobile-push-write', 'crashed-writer', '1970-01-01T00:00:00.000Z'],
     })
 
     const [result] = await pushMutations({
       userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('START_ORDER', { latitude: 1, longitude: 2 })],
     }, {
       client,
-      now: () => now,
-      sleep: async (milliseconds) => { now = new Date(now.getTime() + milliseconds) },
       maxLeaseWaitMs: 100,
     })
 
     expect(result.status).toBe('applied')
   })
 
-  it('returns a retryable busy error when a future lease exceeds the bounded wait', async () => {
+  it('bounds lease waiting when the wall clock moves backwards', async () => {
     client = await createPushDatabase()
     await insertOrder(client, 'order-1')
-    let now = new Date('2026-07-20T10:00:00.000Z')
     await client.execute({
-      sql: 'INSERT INTO mobile_sync_locks (lock_key, lease_id, expires_at) VALUES (?, ?, ?)',
-      args: ['mobile-push-write', 'live-writer', new Date(now.getTime() + 1_000).toISOString()],
+      sql: `INSERT INTO mobile_sync_locks (lock_key, lease_id, expires_at)
+            VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', julianday('now') + 1000.0 / 86400000.0))`,
+      args: ['mobile-push-write', 'live-writer'],
     })
+    let monotonicNow = 0
+    let wallNow = new Date()
+    let sleepCalls = 0
 
     await expect(pushMutations({
       userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('START_ORDER', { latitude: 1, longitude: 2 })],
     }, {
       client,
-      now: () => now,
-      sleep: async (milliseconds) => { now = new Date(now.getTime() + milliseconds) },
+      now: () => wallNow,
+      monotonicNow: () => monotonicNow,
+      sleep: async (milliseconds) => {
+        monotonicNow += milliseconds
+        wallNow = new Date(wallNow.getTime() - 1_000)
+        sleepCalls += 1
+        if (sleepCalls > 4) throw new Error('lease wait exceeded its bounded attempt budget')
+      },
+      maxLeaseWaitMs: 50,
+    })).rejects.toBeInstanceOf(MobileSyncBusyError)
+  })
+
+  it('does not let a fast application clock steal an unexpired database lease', async () => {
+    client = await createPushDatabase()
+    await insertOrder(client, 'order-1')
+    await client.execute({
+      sql: `INSERT INTO mobile_sync_locks (lock_key, lease_id, expires_at)
+            VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', julianday('now') + 1000.0 / 86400000.0))`,
+      args: ['mobile-push-write', 'live-writer'],
+    })
+    let monotonicNow = 0
+
+    await expect(pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('START_ORDER', { latitude: 1, longitude: 2 })],
+    }, {
+      client,
+      now: () => new Date('2099-01-01T00:00:00.000Z'),
+      monotonicNow: () => monotonicNow,
+      sleep: async (milliseconds) => { monotonicNow += milliseconds },
       maxLeaseWaitMs: 50,
     })).rejects.toBeInstanceOf(MobileSyncBusyError)
   })
