@@ -12,6 +12,7 @@ import type {
 
 const accessSessionId = (familyId: string) => `access:${familyId}`
 const refreshSessionId = (familyId: string) => `refresh:${familyId}`
+const rotationQueues = new WeakMap<Client, Promise<void>>()
 
 export class SqlSessionRepository implements SessionRepository {
   constructor(private readonly client: Client = db) {}
@@ -56,6 +57,10 @@ export class SqlSessionRepository implements SessionRepository {
   }
 
   async rotateSessionPair(input: RotateSessionPairInput): Promise<boolean> {
+    return serializeClientRotation(this.client, () => this.rotateSessionPairAtomically(input))
+  }
+
+  private async rotateSessionPairAtomically(input: RotateSessionPairInput): Promise<boolean> {
     const transaction = await this.client.transaction('write')
     try {
       const revocation = await transaction.execute({
@@ -103,6 +108,23 @@ export class SqlSessionRepository implements SessionRepository {
       args: [usedAt, sessionId, usedAt],
     })
     return result.rowsAffected === 1
+  }
+}
+
+async function serializeClientRotation<T>(client: Client, operation: () => Promise<T>): Promise<T> {
+  const previous = rotationQueues.get(client) ?? Promise.resolve()
+  let releaseCurrent: () => void
+  const current = new Promise<void>((resolve) => {
+    releaseCurrent = resolve
+  })
+  rotationQueues.set(client, current)
+
+  await previous
+  try {
+    return await operation()
+  } finally {
+    releaseCurrent!()
+    if (rotationQueues.get(client) === current) rotationQueues.delete(client)
   }
 }
 
