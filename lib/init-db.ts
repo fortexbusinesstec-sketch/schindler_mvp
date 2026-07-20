@@ -241,6 +241,18 @@ export async function initializeDatabase() {
       )
     `);
 
+    // Tabla Reports
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS reports (
+        id TEXT PRIMARY KEY,
+        work_order_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        notes TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY (work_order_id) REFERENCES work_orders(id)
+      )
+    `);
+
     console.log('Database initialized successfully');
   } catch (error) {
     console.error('Error initializing database:', error);

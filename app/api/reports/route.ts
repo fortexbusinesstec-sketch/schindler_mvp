@@ -1,0 +1,45 @@
+import { NextResponse } from 'next/server';
+import db from '@/lib/db';
+
+export async function GET() {
+  try {
+    const result = await db.execute({
+      sql: 'SELECT id, work_order_id, title, created_at FROM reports ORDER BY created_at DESC',
+      args: [],
+    });
+
+    const reports = result.rows.map((row: any) => ({
+      id: row.id,
+      work_order_id: row.work_order_id,
+      title: row.title,
+      created_at: row.created_at,
+    }));
+
+    return NextResponse.json(reports);
+  } catch (error) {
+    console.error('Error fetching reports:', error);
+    return NextResponse.json([], { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const { work_order_id, title, notes } = await request.json();
+
+    if (!work_order_id || !title) {
+      return NextResponse.json({ error: 'Faltan campos requeridos' }, { status: 400 });
+    }
+
+    const id = crypto.randomUUID();
+
+    await db.execute({
+      sql: 'INSERT INTO reports (id, work_order_id, title, notes) VALUES (?, ?, ?, ?)',
+      args: [id, work_order_id, title, notes || ''],
+    });
+
+    return NextResponse.json({ id, message: 'Informe creado exitosamente' }, { status: 201 });
+  } catch (error) {
+    console.error('Error creating report:', error);
+    return NextResponse.json({ error: 'Error al crear el informe' }, { status: 500 });
+  }
+}
