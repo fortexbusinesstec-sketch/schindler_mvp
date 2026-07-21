@@ -10,16 +10,17 @@ vi.mock('@/lib/db', () => ({ db: {} }))
 import { AuthService } from '@/lib/mobile/auth/auth-service'
 import { SqlSessionRepository } from '@/lib/mobile/auth/session-repository'
 import type { MobileMutation, MutationType } from '@/lib/mobile/contracts'
-import { hashPassword } from '@/lib/mobile/security/passwords'
+import { hashPassword, isPasswordHash } from '@/lib/mobile/security/passwords'
 import { hashToken } from '@/lib/mobile/security/tokens'
 import { pullChanges } from '@/lib/mobile/sync/pull-service'
 import { pushMutations } from '@/lib/mobile/sync/push-service'
-import { confirmUpload, prepareUpload, type UploadStorage } from '@/lib/mobile/uploads/upload-service'
+import { confirmUpload, prepareUpload, type PreparedUpload, type UploadStorage } from '@/lib/mobile/uploads/upload-service'
 
 let client: Client | undefined
 let directory: string | undefined
 
 const technician = { id: 'technician-1', email: 'ada@example.test', password: 'mobile-password', deviceId: 'iphone-15' }
+const otherTechnician = { id: 'technician-2', email: 'grace@example.test', password: 'other-mobile-password' }
 const initialTime = new Date('2026-07-20T12:00:00.000Z')
 const completedAt = '2026-07-20T15:00:00.000Z'
 
@@ -39,8 +40,13 @@ describe('mobile backend end-to-end flow', () => {
 
     const login = await auth.login({ email: technician.email, password: technician.password, deviceId: technician.deviceId })
     expect(login.technician).toEqual({ id: technician.id, full_name: 'Ada Technician', email: technician.email })
-    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM mobile_sessions WHERE token_hash = ?', [hashToken(login.access_token)])).toBe(1)
-    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM mobile_sessions WHERE token_hash = ?', [login.access_token])).toBe(0)
+    const user = await row(client, 'SELECT password FROM users WHERE id = ?', [technician.id])
+    expect(user).toMatchObject({ password: expect.any(String) })
+    const persistedPassword = String(user?.password)
+    expect(isPasswordHash(persistedPassword)).toBe(true)
+    expect(persistedPassword).not.toBe(technician.password)
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM mobile_sessions WHERE token_hash IN (?, ?)', [hashToken(login.access_token), hashToken(login.refresh_token)])).toBe(2)
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM mobile_sessions WHERE token_hash IN (?, ?)', [login.access_token, login.refresh_token])).toBe(0)
 
     const initialPull = await pullChanges({ userId: technician.id, cursor: 0 }, { client, now: () => new Date(initialTime) })
     expect(initialPull.work_orders).toHaveLength(1)
@@ -49,12 +55,19 @@ describe('mobile backend end-to-end flow', () => {
       component: { id: 'component-1', name: 'Brake', sap_part_code: 'SAP-1' }, action_type: 'REPAIR',
       tasks: [{ id: 'task-1', title: 'Inspect brake', requires_photo: true, photo_category: 'AFTER' }],
     })
+    expect(JSON.stringify(initialPull)).not.toContain('other-order')
+    expect(JSON.stringify(initialPull)).not.toContain('Other technician private task')
 
     const photo = await prepareUpload({
       userId: technician.id, deviceId: technician.deviceId, workOrderId: 'order-1', taskId: 'task-1', category: 'AFTER',
-      kind: 'PHOTO', contentType: 'image/png', fileSize: 144,
+      kind: 'PHOTO', contentType: 'image/png', fileSize: 144, checksum: 'photo-checksum',
     }, uploadRuntime(storage))
     expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_attachments')).toBe(0)
+    await expect(confirmUpload({ userId: technician.id, deviceId: technician.deviceId, workOrderId: 'order-1', uploadId: photo.upload_id }, uploadRuntime(storage)))
+      .rejects.toMatchObject({ message: 'Uploaded object was not found' })
+    expect(() => storage.put({ method: 'GET', uploadUrl: photo.upload_url, headers: photo.required_headers, contentLength: 144, checksum: 'photo-checksum' }))
+      .toThrow('Fake R2 accepts PUT uploads only')
+    storage.put({ method: photo.method, uploadUrl: photo.upload_url, headers: photo.required_headers, contentLength: 144, checksum: 'photo-checksum' })
     await expect(confirmUpload({ userId: technician.id, deviceId: technician.deviceId, workOrderId: 'order-1', uploadId: photo.upload_id }, uploadRuntime(storage)))
       .resolves.toMatchObject({ kind: 'PHOTO', attachment_id: expect.any(String) })
 
@@ -62,6 +75,7 @@ describe('mobile backend end-to-end flow', () => {
       userId: technician.id, deviceId: technician.deviceId, workOrderId: 'order-1', taskId: null, category: null,
       kind: 'SIGNATURE', contentType: 'image/png', fileSize: 200,
     }, uploadRuntime(storage))
+    storage.put({ method: signature.method, uploadUrl: signature.upload_url, headers: signature.required_headers, contentLength: 200, checksum: null })
     await expect(confirmUpload({ userId: technician.id, deviceId: technician.deviceId, workOrderId: 'order-1', uploadId: signature.upload_id }, uploadRuntime(storage)))
       .resolves.toMatchObject({ kind: 'SIGNATURE', signature_id: expect.any(String) })
 
@@ -78,12 +92,15 @@ describe('mobile backend end-to-end flow', () => {
     expect(applied.map((result) => result.status)).toEqual(['applied', 'applied', 'applied', 'applied', 'applied'])
     expect(await row(client, 'SELECT status, completed_at, server_revision FROM work_orders WHERE id = ?', ['order-1']))
       .toEqual({ status: 'completed', completed_at: completedAt, server_revision: 6 })
-
     const replay = await pushMutations({ userId: technician.id, deviceId: technician.deviceId, mutations: batch }, { client })
     expect(replay.map((result) => result.status)).toEqual(['duplicate', 'duplicate', 'duplicate', 'duplicate', 'duplicate'])
     expect(await scalar(client, 'SELECT COUNT(*) AS count FROM processed_mutations WHERE user_id = ?', [technician.id])).toBe(batch.length)
     expect(await row(client, 'SELECT status, completed_at, server_revision FROM work_orders WHERE id = ?', ['order-1']))
       .toEqual({ status: 'completed', completed_at: completedAt, server_revision: 6 })
+    expect(await expectCardinality(client, 'work_order_task_responses')).toBe(1)
+    expect(await expectCardinality(client, 'work_order_materials')).toBe(1)
+    expect(await expectCardinality(client, 'work_order_attachments')).toBe(1)
+    expect(await expectCardinality(client, 'work_order_signatures')).toBe(1)
 
     const finalPull = await pullChanges({ userId: technician.id, cursor: initialPull.cursor }, { client, now: () => new Date(completedAt) })
     expect(finalPull.work_orders).toHaveLength(1)
@@ -93,7 +110,11 @@ describe('mobile backend end-to-end flow', () => {
       materials: [{ description: 'Brake shoe', quantity: 2, unit: 'ea' }],
       attachments: [{ work_order_task_id: 'task-1', category: 'AFTER', confirmed_at: initialTime.toISOString() }],
     })
+    expect(finalPull.work_orders[0].responses).toHaveLength(1)
+    expect(finalPull.work_orders[0].materials).toHaveLength(1)
     expect(finalPull.work_orders[0].attachments).toHaveLength(1)
+    expect(JSON.stringify(finalPull)).not.toContain('other-order')
+    expect(JSON.stringify(finalPull)).not.toContain('Other technician private task')
   })
 
   it('records a reassignment conflict instead of applying an offline mutation from the previous technician', async () => {
@@ -131,21 +152,53 @@ function uploadRuntime(storage: UploadStorage) {
   return { client: client!, storage, now: () => new Date(initialTime) }
 }
 
-function fakeR2(): UploadStorage {
-  const declarations = new Map<string, { contentType: string; contentLength: number; checksum: string | null }>()
-  return {
+type FakeR2Put = {
+  method: string
+  uploadUrl: string
+  headers: PreparedUpload['required_headers']
+  contentLength: number
+  checksum: string | null
+}
+
+type FakeR2 = UploadStorage & { put(input: FakeR2Put): void }
+
+function fakeR2(): FakeR2 {
+  const declarations = new Map<string, { key: string; contentType: string; contentLength: number; checksum: string | null }>()
+  const uploadedObjects = new Map<string, { contentType: string; contentLength: number; checksum: string | null }>()
+  const storage: FakeR2 = {
     bucket: 'fake-r2',
     presignPut: vi.fn(async ({ key, contentType, contentLength, checksum }) => {
-      declarations.set(key, { contentType, contentLength, checksum: checksum ?? null })
-      return `https://fake-r2.test/${key}`
+      const uploadUrl = `https://fake-r2.test/${key}`
+      declarations.set(uploadUrl, { key, contentType, contentLength, checksum: checksum ?? null })
+      return uploadUrl
     }),
     headObject: vi.fn(async ({ key, bucket }) => {
-      const declaration = declarations.get(key)!
-      return { key, bucket, ...declaration }
+      const object = uploadedObjects.get(key)
+      if (!object) {
+        const missing = new Error('Object missing')
+        missing.name = 'NotFound'
+        throw missing
+      }
+      return { key, bucket, ...object }
     }),
     publicUrl: (key) => `https://cdn.fake-r2.test/${key}`,
     deleteObject: vi.fn(async () => undefined),
+    put(input) {
+      if (input.method !== 'PUT') throw new Error('Fake R2 accepts PUT uploads only')
+      const declaration = declarations.get(input.uploadUrl)
+      if (!declaration) throw new Error('Fake R2 upload URL was not presigned')
+      if (input.headers['Content-Type'] !== declaration.contentType) throw new Error('Fake R2 Content-Type does not match the prepared upload')
+      if ((input.headers['x-amz-checksum-sha256'] ?? null) !== declaration.checksum) throw new Error('Fake R2 checksum header does not match the prepared upload')
+      if (input.contentLength !== declaration.contentLength) throw new Error('Fake R2 content length does not match the prepared upload')
+      if (input.checksum !== declaration.checksum) throw new Error('Fake R2 object checksum does not match the prepared upload')
+      uploadedObjects.set(declaration.key, {
+        contentType: declaration.contentType,
+        contentLength: declaration.contentLength,
+        checksum: declaration.checksum,
+      })
+    },
   }
+  return storage
 }
 
 async function createDatabase(): Promise<Client> {
@@ -187,6 +240,7 @@ async function createDatabase(): Promise<Client> {
 async function seed(database: Client): Promise<void> {
   await database.batch([
     { sql: 'INSERT INTO users (id, full_name, email, role, password, is_active) VALUES (?, ?, ?, ?, ?, ?)', args: [technician.id, 'Ada Technician', technician.email, 'TECHNICIAN', await hashPassword(technician.password), 1] },
+    { sql: 'INSERT INTO users (id, full_name, email, role, password, is_active) VALUES (?, ?, ?, ?, ?, ?)', args: [otherTechnician.id, 'Grace Technician', otherTechnician.email, 'TECHNICIAN', await hashPassword(otherTechnician.password), 1] },
     { sql: 'INSERT INTO client (id, name) VALUES (?, ?)', args: ['client-1', 'Acme'] },
     { sql: 'INSERT INTO cost_center (id, name, address) VALUES (?, ?, ?)', args: ['cost-center-1', 'Tower', 'Main St 1'] },
     { sql: 'INSERT INTO type_equipment (id, description) VALUES (?, ?)', args: ['type-1', 'Elevator'] },
@@ -194,8 +248,12 @@ async function seed(database: Client): Promise<void> {
     { sql: 'INSERT INTO components (id, name, sap_part_code) VALUES (?, ?, ?)', args: ['component-1', 'Brake', 'SAP-1'] },
     { sql: `INSERT INTO work_orders (id, assigned_technician_id, status, server_revision, review_status, work_order_type, visit_date_time, client_id, cost_center_id, equipment_id, component_id, action_type)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args: ['order-1', technician.id, 'assigned', 1, 'none', 'CORRECTIVE', '2026-07-20T09:00:00.000Z', 'client-1', 'cost-center-1', 'equipment-1', 'component-1', 'REPAIR'] },
+    { sql: `INSERT INTO work_orders (id, assigned_technician_id, status, server_revision, review_status, work_order_type, visit_date_time, client_id, cost_center_id, equipment_id, component_id, action_type)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args: ['other-order', otherTechnician.id, 'assigned', 1, 'none', 'CORRECTIVE', '2026-07-20T09:00:00.000Z', 'client-1', 'cost-center-1', 'equipment-1', 'component-1', 'REPAIR'] },
     { sql: 'INSERT INTO work_order_tasks (id, work_order_id, title, response_type, required, options_json, requires_photo, photo_category, order_index, template_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', args: ['task-1', 'order-1', 'Inspect brake', 'TEXT', 1, '[]', 1, 'AFTER', 1, 1] },
+    { sql: 'INSERT INTO work_order_tasks (id, work_order_id, title, response_type, required, options_json, requires_photo, photo_category, order_index, template_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', args: ['other-task', 'other-order', 'Other technician private task', 'TEXT', 1, '[]', 0, null, 1, 1] },
     { sql: 'INSERT INTO mobile_change_log (work_order_id, entity_type, entity_id, operation, revision, payload_json) VALUES (?, ?, ?, ?, ?, ?)', args: ['order-1', 'WORK_ORDER', 'order-1', 'CREATE', 1, JSON.stringify({ assigned_technician_id: technician.id })] },
+    { sql: 'INSERT INTO mobile_change_log (work_order_id, entity_type, entity_id, operation, revision, payload_json) VALUES (?, ?, ?, ?, ?, ?)', args: ['other-order', 'WORK_ORDER', 'other-order', 'CREATE', 1, JSON.stringify({ assigned_technician_id: otherTechnician.id })] },
   ], 'write')
 }
 
@@ -205,4 +263,8 @@ async function row(database: Client, sql: string, args: Array<string | number> =
 
 async function scalar(database: Client, sql: string, args: Array<string | number> = []): Promise<number> {
   return Number((await row(database, sql, args))?.count)
+}
+
+async function expectCardinality(database: Client, table: 'work_order_task_responses' | 'work_order_materials' | 'work_order_attachments' | 'work_order_signatures'): Promise<number> {
+  return scalar(database, `SELECT COUNT(*) AS count FROM ${table} WHERE work_order_id = ?`, ['order-1'])
 }
