@@ -84,6 +84,55 @@ curl http://localhost:3000/api/init-db
 curl http://localhost:3000/api/create-users
 ```
 
+## Migración móvil v1 y smoke test seguro
+
+El flujo móvil usa contraseñas con hash, sesiones opacas persistidas, sincronización incremental y adjuntos que solo se publican después de su confirmación. La prueba de integración local (`tests/mobile/backend-flow.test.ts`) usa LibSQL en un directorio temporal y un R2 falso: no requiere red, Turso ni credenciales.
+
+Las siguientes migraciones escriben en la base indicada por `TURSO_URL`. En este repositorio la migración remota está **BLOQUEADA** hasta que una persona confirme explícitamente que esa URL corresponde al entorno de desarrollo y que existe un respaldo recuperable. No ejecutes los comandos de escritura contra un entorno no verificado.
+
+Lista de seguridad antes de una migración remota:
+
+- Confirma por un responsable el nombre del entorno de desarrollo; no imprimas ni pegues `TURSO_URL` ni `TURSO_TOKEN` en la terminal, chat o logs.
+- Comprueba solamente que ambas variables estén definidas y que no sea producción; conserva el resultado de la aprobación fuera del repositorio.
+- Crea y verifica un respaldo/snapshot recuperable antes de escribir, y registra su ubicación segura.
+- Ejecuta primero la suite local y realiza la migración en una ventana controlada; revisa el conteo de passwords migrados.
+- Si la URL no se puede identificar de forma segura como desarrollo, detente: la migración remota sigue bloqueada hasta recibir confirmación del usuario.
+
+Comprobación local de presencia de variables (no revela sus valores):
+
+```bash
+test -n "${TURSO_URL:-}" && test -n "${TURSO_TOKEN:-}" && echo 'Turso variables are set'
+```
+
+Después de la aprobación y el respaldo, ejecuta una sola vez:
+
+```bash
+npm run db:migrate:mobile
+npx tsx scripts/hash-user-passwords.ts
+npm run dev
+```
+
+El segundo comando debe informar explícitamente cuántas contraseñas fueron migradas y omitidas. Para comprobar el API sin dejar secretos en el historial, usa variables de shell y lectura interactiva:
+
+```bash
+export API_BASE='http://localhost:3000'
+export TECH_EMAIL='technician@example.test'
+read -rs 'TECH_PASSWORD?Contraseña del técnico: '
+printf '\n'
+
+LOGIN_JSON=$(curl --fail-with-body --silent --show-error \
+  --request POST "$API_BASE/api/mobile/v1/auth/login" \
+  --header 'Content-Type: application/json' \
+  --data "$(node -e 'process.stdout.write(JSON.stringify({email: process.argv[1], password: process.argv[2], device_id: process.argv[3]}))' "$TECH_EMAIL" "$TECH_PASSWORD" 'smoke-device')")
+ACCESS_TOKEN=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).access_token)' "$LOGIN_JSON")
+curl --fail-with-body --silent --show-error \
+  --header "Authorization: Bearer $ACCESS_TOKEN" \
+  "$API_BASE/api/mobile/v1/sync/pull?cursor=0"
+unset TECH_PASSWORD ACCESS_TOKEN LOGIN_JSON
+```
+
+Use a real technical account only in the confirmed development environment. Never store the password, access token, or Turso token in `.env` files committed to Git, shell history, test fixtures, or documentation.
+
 ## Usuarios de Prueba
 
 El sistema incluye usuarios de prueba con las siguientes credenciales:
