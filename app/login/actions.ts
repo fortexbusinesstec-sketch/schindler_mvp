@@ -1,8 +1,10 @@
 'use server'
 
 import { db } from '@/lib/db'
+import { createWebSession, revokeWebSession } from '@/lib/auth/web-session'
+import { isSameOriginHeaders } from '@/lib/auth/guards'
 import { isPasswordHash, verifyPassword } from '@/lib/mobile/security/passwords'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 
 export async function loginAction(formData: FormData) {
   const email = formData.get('email') as string
@@ -37,17 +39,11 @@ export async function loginAction(formData: FormData) {
       }
     }
 
+    await createWebSession(String(user.id))
     const cookieStore = await cookies()
-    const cookieOptions = {
-      httpOnly: true,
-      sameSite: 'lax' as const,
-      secure: process.env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: 8 * 60 * 60,
-    }
-    cookieStore.set('user_id', String(user.id), cookieOptions)
-    cookieStore.set('user_role', String(user.role), cookieOptions)
-    cookieStore.set('user_name', String(user.full_name), cookieOptions)
+    cookieStore.delete('user_id')
+    cookieStore.delete('user_role')
+    cookieStore.delete('user_name')
 
     return {
       success: true,
@@ -69,6 +65,11 @@ export async function loginAction(formData: FormData) {
 }
 
 export async function logoutAction() {
+  if (!isSameOriginHeaders(await headers())) {
+    return { success: false, message: 'Solicitud no autorizada' }
+  }
+
+  await revokeWebSession()
   const cookieStore = await cookies()
   cookieStore.delete('user_id')
   cookieStore.delete('user_role')

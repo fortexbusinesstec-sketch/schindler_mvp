@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
-import { db } from '@/lib/db';
+import { maintenanceRouteUnavailable } from '@/lib/auth/maintenance';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const unavailable = maintenanceRouteUnavailable();
+  if (unavailable) return unavailable;
+  const { requireAdminRequest } = await import('@/lib/auth/guards');
+  const access = await requireAdminRequest(request);
+  if (!access.ok) return access.response;
   try {
+    const { db } = await import('@/lib/db');
     // Probar conexión simple
     const result = await db.execute({
       sql: 'SELECT 1 as test',

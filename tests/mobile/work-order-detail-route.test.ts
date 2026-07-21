@@ -15,6 +15,9 @@ vi.mock('@/lib/db', () => ({
     transaction: mocks.transaction,
   },
 }))
+vi.mock('@/lib/auth/guards', () => ({
+  requireAdminRequest: vi.fn(async () => ({ ok: true, user: { id: 'admin-1', role: 'ADMIN' } })),
+}))
 
 import { DELETE, PUT } from '@/app/api/work-orders/[id]/route'
 

@@ -6,6 +6,9 @@ vi.mock('@/lib/db', () => ({ db: {} }))
 vi.mock('@/lib/mobile/orders/work-order-service', () => ({
   createWorkOrder: mocks.createWorkOrder,
 }))
+vi.mock('@/lib/auth/guards', () => ({
+  requireAdminRequest: vi.fn(async () => ({ ok: true, user: { id: 'admin-1', role: 'ADMIN' } })),
+}))
 
 import { POST } from '@/app/api/work-orders/route'
 

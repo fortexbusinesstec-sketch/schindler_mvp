@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
-import { db } from '@/lib/db';
+import { maintenanceRouteUnavailable } from '@/lib/auth/maintenance';
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
+  const unavailable = maintenanceRouteUnavailable();
+  if (unavailable) return unavailable;
+  const { requireAdminRequest } = await import('@/lib/auth/guards');
+  const access = await requireAdminRequest(request);
+  if (!access.ok) return access.response;
   try {
+    const { db } = await import('@/lib/db');
     // Borrar datos en orden reverse para evitar violaciones de llaves foráneas
     await db.execute('DELETE FROM work_order_attachments');
     await db.execute('DELETE FROM work_orders');

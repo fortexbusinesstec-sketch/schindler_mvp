@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import db from '@/lib/db';
+import { isSameOriginHeaders, requireTechnicianOrAdminForOrder } from '@/lib/auth/guards';
 import { uploadFile, deleteFile, generateFileKey, getFileKeyFromUrl } from '@/lib/r2';
 
 export async function GET(request: Request) {
@@ -10,6 +11,9 @@ export async function GET(request: Request) {
     if (!workOrderId) {
       return NextResponse.json({ error: 'work_order_id is required' }, { status: 400 });
     }
+
+    const access = await requireTechnicianOrAdminForOrder(request, workOrderId);
+    if (!access.ok) return access.response;
 
     const result = await db.execute({
       sql: `
@@ -39,6 +43,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginHeaders(request.headers)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
   try {
     const formData = await request.formData();
     const work_order_id = formData.get('work_order_id') as string;
@@ -49,6 +56,9 @@ export async function POST(request: Request) {
     if (!work_order_id || !file) {
       return NextResponse.json({ error: 'work_order_id and file are required' }, { status: 400 });
     }
+
+    const access = await requireTechnicianOrAdminForOrder(request, work_order_id);
+    if (!access.ok) return access.response;
 
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
@@ -80,6 +90,9 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  if (!isSameOriginHeaders(request.headers)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
@@ -89,9 +102,16 @@ export async function DELETE(request: Request) {
     }
 
     const result = await db.execute({
-      sql: 'SELECT file_url FROM work_order_attachments WHERE id = ?',
+      sql: 'SELECT file_url, work_order_id FROM work_order_attachments WHERE id = ?',
       args: [id]
     });
+
+    if (result.rows.length === 0 || typeof result.rows[0].work_order_id !== 'string') {
+      return NextResponse.json({ error: 'Attachment not found' }, { status: 404 });
+    }
+
+    const access = await requireTechnicianOrAdminForOrder(request, result.rows[0].work_order_id);
+    if (!access.ok) return access.response;
 
     if (result.rows.length > 0) {
       const fileUrl = result.rows[0].file_url as string;

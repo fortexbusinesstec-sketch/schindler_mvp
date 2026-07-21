@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import type { Client } from '@libsql/client'
+import { maintenanceRouteUnavailable } from '@/lib/auth/maintenance'
 
 const migrations: { table: string; column: string; definition: string }[] = [
   // client
@@ -165,19 +166,27 @@ const tables = [
   'company_profile',
 ]
 
-async function columnExists(table: string, column: string): Promise<boolean> {
+async function columnExists(client: Client, table: string, column: string): Promise<boolean> {
   try {
-    const result = await db.execute({
+    const result = await client.execute({
       sql: `SELECT COUNT(*) as count FROM pragma_table_info('${table}') WHERE name = ?`,
       args: [column],
     })
-    return Number((result.rows[0] as any)?.count) > 0
+    const row = result.rows[0] as { count?: unknown } | undefined
+    return Number(row?.count) > 0
   } catch {
     return true
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const unavailable = maintenanceRouteUnavailable()
+  if (unavailable) return unavailable
+  const { requireAdminRequest } = await import('@/lib/auth/guards')
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
+
+  const { db } = await import('@/lib/db')
   const logs: string[] = []
   let hasError = false
 
@@ -193,7 +202,7 @@ export async function GET() {
 
   for (const migration of migrations) {
     try {
-      const exists = await columnExists(migration.table, migration.column)
+      const exists = await columnExists(db, migration.table, migration.column)
       if (exists) continue
 
       await db.execute({
@@ -201,7 +210,7 @@ export async function GET() {
         args: [],
       })
       logs.push(`  → Columna '${migration.table}.${migration.column}' agregada`)
-    } catch (error) {
+    } catch {
       logs.push(`  → Columna '${migration.table}.${migration.column}' ya existe (omitida)`)
     }
   }

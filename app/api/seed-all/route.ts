@@ -1,9 +1,17 @@
 import { NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { hashPassword } from '@/lib/mobile/security/passwords';
+import { maintenanceRouteUnavailable } from '@/lib/auth/maintenance';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const unavailable = maintenanceRouteUnavailable();
+  if (unavailable) return unavailable;
+  const { requireAdminRequest } = await import('@/lib/auth/guards');
+  const access = await requireAdminRequest(request);
+  if (!access.ok) return access.response;
   try {
+    const [{ db }, { hashPassword }] = await Promise.all([
+      import('@/lib/db'),
+      import('@/lib/mobile/security/passwords'),
+    ]);
     // 1. Verificar si hay datos existentes
     const clientsResult = await db.execute({
       sql: 'SELECT COUNT(*) as count FROM client',

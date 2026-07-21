@@ -14,6 +14,7 @@ vi.mock('@/lib/db', () => ({
 
 vi.mock('next/headers', () => ({
   cookies: vi.fn(async () => ({ set: mocks.set, delete: mocks.delete })),
+  headers: vi.fn(async () => new Headers({ host: 'example.test', origin: 'https://example.test' })),
 }))
 
 import { loginAction } from '@/app/login/actions'
@@ -24,7 +25,7 @@ describe('login action', () => {
     mocks.set.mockReset()
   })
 
-  it('authenticates only a migrated password and sets hardened cookies', async () => {
+  it('authenticates only a migrated password and sets one hardened opaque session cookie', async () => {
     mocks.execute.mockResolvedValue({
       rows: [{
         id: 'user-1',
@@ -39,14 +40,17 @@ describe('login action', () => {
     formData.set('password', 'admin123')
 
     await expect(loginAction(formData)).resolves.toMatchObject({ success: true })
-    expect(mocks.set).toHaveBeenCalledTimes(3)
-    expect(mocks.set).toHaveBeenNthCalledWith(1, 'user_id', 'user-1', expect.objectContaining({
+    expect(mocks.set).toHaveBeenCalledOnce()
+    expect(mocks.set).toHaveBeenNthCalledWith(1, 'schindler_session', expect.any(String), expect.objectContaining({
       httpOnly: true,
       sameSite: 'lax',
       secure: false,
       path: '/',
       maxAge: 8 * 60 * 60,
     }))
+    expect(mocks.delete).toHaveBeenCalledWith('user_id')
+    expect(mocks.delete).toHaveBeenCalledWith('user_role')
+    expect(mocks.delete).toHaveBeenCalledWith('user_name')
   })
 
   it('rejects legacy plaintext passwords', async () => {

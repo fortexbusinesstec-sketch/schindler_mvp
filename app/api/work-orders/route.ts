@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
 import type { InValue } from '@libsql/client';
 import db from '@/lib/db';
+import { requireAdminRequest } from '@/lib/auth/guards';
 import { createWorkOrder, type CreateWorkOrderInput } from '@/lib/mobile/orders/work-order-service';
 
 export async function GET(request: Request) {
+  const access = await requireAdminRequest(request);
+  if (!access.ok) return access.response;
   try {
     const { searchParams } = new URL(request.url);
     
@@ -83,6 +86,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const access = await requireAdminRequest(request);
+  if (!access.ok) return access.response;
   try {
     const data: unknown = await request.json();
     const input = parseWorkOrderInput(data);

@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
-import db from '@/lib/db';
+import { maintenanceRouteUnavailable } from '@/lib/auth/maintenance';
 
-export async function POST() {
+export async function POST(request: Request) {
+  const unavailable = maintenanceRouteUnavailable();
+  if (unavailable) return unavailable;
+  const { requireAdminRequest } = await import('@/lib/auth/guards');
+  const access = await requireAdminRequest(request);
+  if (!access.ok) return access.response;
   try {
+    const { default: db } = await import('@/lib/db');
     await db.execute({
       sql: `
         INSERT OR REPLACE INTO work_orders (

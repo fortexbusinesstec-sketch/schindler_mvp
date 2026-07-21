@@ -1,5 +1,5 @@
-import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
+import { readWebSession } from "@/lib/auth/web-session"
 import { AppSidebar } from "@/components/app-sidebar"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { Separator } from "@/components/ui/separator"
@@ -9,12 +9,9 @@ interface AdminLayoutProps {
 }
 
 export default async function AdminLayout({ children }: AdminLayoutProps) {
-  const cookieStore = await cookies()
-  const userId = cookieStore.get("user_id")?.value
-  const userRole = cookieStore.get("user_role")?.value
-  const userName = cookieStore.get("user_name")?.value
+  const session = await readWebSession()
 
-  if (!userId) {
+  if (!session || session.role !== 'ADMIN') {
     redirect("/login")
   }
 
@@ -28,9 +25,9 @@ export default async function AdminLayout({ children }: AdminLayoutProps) {
           <div className="flex-1 flex items-center gap-2">
             <span className="text-sm text-slate-600">
               Hola,{" "}
-              <span className="font-medium text-slate-900">{userName || "Usuario"}</span>
+              <span className="font-medium text-slate-900">{session.fullName}</span>
               <span className="ml-1 px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-medium">
-                {userRole === "ADMIN" ? "Administrador" : "Técnico"}
+                Administrador
               </span>
             </span>
           </div>

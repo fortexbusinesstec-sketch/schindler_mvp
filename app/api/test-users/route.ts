@@ -1,11 +1,17 @@
 import { NextResponse } from 'next/server';
-import { db } from '@/lib/db';
+import { maintenanceRouteUnavailable } from '@/lib/auth/maintenance';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const unavailable = maintenanceRouteUnavailable();
+  if (unavailable) return unavailable;
+  const { requireAdminRequest } = await import('@/lib/auth/guards');
+  const access = await requireAdminRequest(request);
+  if (!access.ok) return access.response;
   try {
+    const { db } = await import('@/lib/db');
     // Verificar conexión y usuarios
     const result = await db.execute({
-      sql: 'SELECT id, full_name, email, role, password FROM users LIMIT 10',
+      sql: 'SELECT id, full_name, email, role, is_active FROM users LIMIT 10',
       args: []
     });
 
