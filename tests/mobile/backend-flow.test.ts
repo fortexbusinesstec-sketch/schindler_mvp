@@ -57,6 +57,14 @@ describe('mobile backend end-to-end flow', () => {
     })
     expect(JSON.stringify(initialPull)).not.toContain('other-order')
     expect(JSON.stringify(initialPull)).not.toContain('Other technician private task')
+    await client.batch([
+      { sql: 'UPDATE work_orders SET status = ?, server_revision = ? WHERE id = ?', args: ['in_progress', 2, 'other-order'] },
+      {
+        sql: `INSERT INTO mobile_change_log (work_order_id, entity_type, entity_id, operation, revision, payload_json)
+              VALUES (?, ?, ?, ?, ?, ?)`,
+        args: ['other-order', 'WORK_ORDER', 'other-order', 'UPDATE', 2, JSON.stringify({ assigned_technician_id: otherTechnician.id, status: 'in_progress' })],
+      },
+    ], 'write')
 
     const photo = await prepareUpload({
       userId: technician.id, deviceId: technician.deviceId, workOrderId: 'order-1', taskId: 'task-1', category: 'AFTER',
@@ -113,6 +121,7 @@ describe('mobile backend end-to-end flow', () => {
     expect(finalPull.work_orders[0].responses).toHaveLength(1)
     expect(finalPull.work_orders[0].materials).toHaveLength(1)
     expect(finalPull.work_orders[0].attachments).toHaveLength(1)
+    expect(finalPull.cursor).toBeGreaterThan(initialPull.cursor)
     expect(JSON.stringify(finalPull)).not.toContain('other-order')
     expect(JSON.stringify(finalPull)).not.toContain('Other technician private task')
   })
