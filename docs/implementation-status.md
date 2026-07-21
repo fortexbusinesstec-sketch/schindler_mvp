@@ -34,8 +34,8 @@
 | 5. Plantillas y snapshot de tareas | Completa; revisión limpia tras corrección | `16ef9f0`, `5c30d9b` | 43/43 Vitest, TypeScript y build pasan; lint nuevo limpio |
 | 6. Sync pull autorizado | Completa; revisión limpia tras correcciones | `2c3cd48`, `10ff81a`, `4888294`, `1cc25f9` | 59/59 Vitest, TypeScript, lint enfocado y build pasan |
 | 7. Sync push, idempotencia y conflictos | Completa; revisión limpia tras correcciones de seguridad | `abeec8d`, `d02ccda`, `327443a`, `e6128e9` | 83/83 Vitest, TypeScript, lint enfocado y build pasan |
-| 8. Cargas R2 seguras | Siguiente | — | — |
-| 9. Sesión web y cierre de APIs inseguras | Pendiente | — | — |
+| 8. Cargas R2 seguras | Completa; revisión limpia tras correcciones de seguridad | `8a978ae`, `9e51556`, `a409148`, `c92a8fc` | 105/105 Vitest, TypeScript, lint enfocado y build pasan |
+| 9. Sesión web y cierre de APIs inseguras | Siguiente | — | — |
 | 10. Migración y flujo end-to-end | Pendiente | — | — |
 
 ## Línea base conocida
@@ -58,7 +58,7 @@
 
 ## Próxima acción
 
-Generar el brief de Task 8 e implementar con TDD el flujo seguro de cargas R2 para fotos y firmas, con confirmación de objeto y pertenencia a la OT.
+Generar el brief de Task 9 e implementar con TDD sesiones web seguras, autorización por rol y el cierre de endpoints administrativos o de desarrollo expuestos.
 
 ## Regla de actualización
 
