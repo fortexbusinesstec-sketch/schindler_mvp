@@ -36,7 +36,7 @@
 | 7. Sync push, idempotencia y conflictos | Completa; revisión limpia tras correcciones de seguridad | `abeec8d`, `d02ccda`, `327443a`, `e6128e9` | 83/83 Vitest, TypeScript, lint enfocado y build pasan |
 | 8. Cargas R2 seguras | Completa; revisión limpia tras correcciones de seguridad | `8a978ae`, `9e51556`, `a409148`, `c92a8fc` | 105/105 Vitest, TypeScript, lint enfocado y build pasan |
 | 9. Sesión web y cierre de APIs inseguras | Completa; revisión limpia tras cierre integral | `189c89e`, `83a85c2`, `e35c73e` | 153/153 Vitest, TypeScript, lint enfocado y build pasan |
-| 10. Migración y flujo end-to-end | Siguiente | — | — |
+| 10. Migración y flujo end-to-end | Flujo local completo; migración remota bloqueada por seguridad | `0e7a7cc`, `3104ed0`, `dfee621` | E2E 2/2 y suite 155/155; TypeScript y lint enfocado pasan; build bloqueado por timeout Turso durante prerender |
 
 ## Línea base conocida
 
@@ -58,7 +58,7 @@
 
 ## Próxima acción
 
-Generar el brief de Task 10, verificar el entorno de desarrollo, ejecutar únicamente migraciones controladas y validar el flujo end-to-end sin tocar producción.
+Ejecutar la verificación y revisión final de toda la rama. No migrar Turso hasta que el usuario confirme explícitamente que la URL es de desarrollo y existe un backup recuperable.
 
 ## Regla de actualización
 
@@ -68,3 +68,9 @@ Después de cada tarea revisada:
 2. registrar decisiones o bloqueos nuevos;
 3. reemplazar `Próxima acción` con el siguiente paso concreto;
 4. hacer commit del estado para que otra sesión pueda continuar desde Git.
+
+## Bloqueo externo activo
+
+- No se ejecutaron `db:migrate:mobile` ni `hash-user-passwords.ts` contra Turso.
+- Para autorizar esas mutaciones se requiere confirmar que la URL configurada corresponde a desarrollo y que existe un backup recuperable.
+- El último build compiló y pasó tipos, pero el prerender de `/admin/clients` agotó el tiempo de conexión de solo lectura hacia Turso; el build anterior de Task 9 sí había finalizado correctamente antes de este problema externo.
