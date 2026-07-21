@@ -108,10 +108,24 @@ final class AuthService {
 
   private static func userFacingMessage(for error: Error) -> String {
     switch error as? APIError {
-    case .unauthorized, .forbidden, .invalidRequest:
-      return "No se pudo iniciar sesión. Verifica tus credenciales."
-    case .transport:
+    case .forbidden:
+      return "Esta cuenta no tiene acceso de técnico en la app móvil."
+    case .unauthorized, .invalidRequest:
+      #if DEBUG
+      return "Credenciales inválidas. Si el usuario existe, corre `npm run db:hash-user-passwords` en el backend."
+      #else
+      return "No se pudo iniciar sesión. Verifica correo y contraseña."
+      #endif
+    case .transport(let detail):
+      #if DEBUG
+      return "Sin conexión con \(AppConfig.current.apiBaseURL.absoluteString). ¿`npm run dev` activo? (\(detail))"
+      #else
       return "Sin conexión. Intenta de nuevo."
+      #endif
+    case .decoding:
+      return "El servidor respondió, pero el formato no es válido."
+    case .http(let status, _, let message):
+      return message ?? "Error del servidor (\(status))."
     default:
       return "Ocurrió un error. Intenta de nuevo."
     }

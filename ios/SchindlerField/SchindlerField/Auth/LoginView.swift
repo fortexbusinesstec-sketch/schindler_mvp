@@ -6,6 +6,7 @@ struct LoginView: View {
 
   @State private var email = ""
   @State private var password = ""
+  @State private var isPasswordVisible = false
   @State private var isSubmitting = false
   @State private var errorMessage: String?
 
@@ -26,12 +27,37 @@ struct LoginView: View {
             .padding()
             .background(SchindlerTheme.card)
             .clipShape(RoundedRectangle(cornerRadius: 10))
+            .accessibilityLabel("Correo")
 
-          SecureField("Contraseña", text: $password)
-            .textContentType(.password)
-            .padding()
-            .background(SchindlerTheme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+          HStack(spacing: 8) {
+            Group {
+              if isPasswordVisible {
+                TextField("Contraseña", text: $password)
+                  .textContentType(.password)
+                  .textInputAutocapitalization(.never)
+                  .autocorrectionDisabled()
+              } else {
+                SecureField("Contraseña", text: $password)
+                  .textContentType(.password)
+              }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+              isPasswordVisible.toggle()
+            } label: {
+              Image(systemName: isPasswordVisible ? "eye.slash.fill" : "eye.fill")
+                .foregroundStyle(.secondary)
+                .frame(width: SchindlerTheme.minTap, height: SchindlerTheme.minTap)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isPasswordVisible ? "Ocultar contraseña" : "Mostrar contraseña")
+          }
+          .padding(.leading)
+          .padding(.trailing, 4)
+          .background(SchindlerTheme.card)
+          .clipShape(RoundedRectangle(cornerRadius: 10))
         }
 
         if let errorMessage {
@@ -41,6 +67,13 @@ struct LoginView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("loginError")
         }
+
+        #if DEBUG
+        Text("API: \(AppConfig.current.apiBaseURL.absoluteString)")
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        #endif
 
         Button {
           Task { await submit() }
