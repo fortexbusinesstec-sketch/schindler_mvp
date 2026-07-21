@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/db', () => ({ db: {} }))
 
 import {
+  cleanupExpiredUploads,
   confirmUpload,
   prepareUpload,
   type UploadStorage,
@@ -86,6 +87,20 @@ describe('secure mobile uploads', () => {
     }, runtime(fakeStorage()))).rejects.toMatchObject({ name: 'UploadServiceError', message: 'Work order is not assigned to this technician' })
   })
 
+  it('does not return a presigned capability when assignment changes while it is being signed', async () => {
+    client = await createUploadDatabase()
+    const storage = fakeStorage()
+    storage.presignPut = vi.fn(async (input) => {
+      await client!.execute({ sql: "UPDATE work_orders SET status = 'pending' WHERE id = ?", args: ['order-1'] })
+      return `https://r2.example.test/${input.key}`
+    })
+
+    await expect(prepareUpload({
+      ...context, workOrderId: 'order-1', taskId: 'task-1', category: 'AFTER', kind: 'PHOTO', contentType: 'image/png', fileSize: 100,
+    }, runtime(storage))).rejects.toMatchObject({ message: 'Work order is not assigned to this technician' })
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM mobile_uploads')).toBe(0)
+  })
+
   it('confirms the exact prepared object once and publishes only server-derived attachment metadata', async () => {
     client = await createUploadDatabase()
     const storage = fakeStorage({ checksum: 'checksum-from-r2' })
@@ -119,6 +134,33 @@ describe('secure mobile uploads', () => {
 
     await expect(confirmUpload({ ...context, workOrderId: 'order-1', uploadId: prepared.upload_id }, runtime(storage)))
       .rejects.toMatchObject({ name: 'UploadServiceError', message: 'Uploaded object does not match its prepared declaration' })
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_attachments')).toBe(0)
+  })
+
+  it('requires a declared checksum to be returned unchanged by HeadObject', async () => {
+    client = await createUploadDatabase()
+    const storage = fakeStorage({ checksum: null })
+    const prepared = await prepareUpload({
+      ...context, workOrderId: 'order-1', taskId: 'task-1', category: 'AFTER', kind: 'PHOTO', contentType: 'image/png', fileSize: 144, checksum: 'declared',
+    }, runtime(storage))
+
+    await expect(confirmUpload({ ...context, workOrderId: 'order-1', uploadId: prepared.upload_id }, runtime(storage)))
+      .rejects.toMatchObject({ message: 'Uploaded object does not match its prepared declaration' })
+  })
+
+  it('does not publish an object if ownership changes while confirmation is in flight', async () => {
+    client = await createUploadDatabase()
+    const storage = fakeStorage()
+    const prepared = await prepareUpload({
+      ...context, workOrderId: 'order-1', taskId: 'task-1', category: 'AFTER', kind: 'PHOTO', contentType: 'image/png', fileSize: 144,
+    }, runtime(storage))
+    storage.headObject = vi.fn(async ({ key, bucket }) => {
+      await client!.execute({ sql: 'UPDATE work_orders SET assigned_technician_id = ? WHERE id = ?', args: ['technician-2', 'order-1'] })
+      return { key, bucket, contentType: 'image/png', contentLength: 144, checksum: null }
+    })
+
+    await expect(confirmUpload({ ...context, workOrderId: 'order-1', uploadId: prepared.upload_id }, runtime(storage)))
+      .rejects.toMatchObject({ message: 'Work order is not assigned to this technician' })
     expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_attachments')).toBe(0)
   })
 
@@ -169,6 +211,19 @@ describe('secure mobile uploads', () => {
       .rejects.toMatchObject({ name: 'UploadServiceError', message: 'A signature is already confirmed for this work order' })
     expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_signatures')).toBe(1)
   })
+
+  it('deletes expired unconfirmed objects and records without touching confirmed uploads', async () => {
+    client = await createUploadDatabase()
+    const storage = fakeStorage()
+    const prepared = await prepareUpload({
+      ...context, workOrderId: 'order-1', taskId: 'task-1', category: 'AFTER', kind: 'PHOTO', contentType: 'image/png', fileSize: 100,
+    }, runtime(storage))
+    await client.execute({ sql: 'UPDATE mobile_uploads SET expires_at = ? WHERE id = ?', args: ['2020-01-01T00:00:00.000Z', prepared.upload_id] })
+
+    await expect(cleanupExpiredUploads({ client, storage, now: () => now, limit: 10 })).resolves.toEqual({ deleted: 1 })
+    expect(storage.deleteObject).toHaveBeenCalledWith(expect.objectContaining({ key: expect.stringContaining('ot/') }))
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM mobile_uploads')).toBe(0)
+  })
 })
 
 function runtime(storage: UploadStorage) {
@@ -191,6 +246,7 @@ function fakeStorage(overrides: Partial<{ contentType: string; contentLength: nu
       contentLength: overrides.contentLength ?? prepared?.contentLength ?? null,
       checksum: overrides.checksum ?? null,
     })),
+    deleteObject: vi.fn(async () => undefined),
     publicUrl: (key) => `https://cdn.example.test/${key}`,
     bucket: 'private-evidence',
   }

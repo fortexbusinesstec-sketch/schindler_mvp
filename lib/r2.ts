@@ -1,17 +1,7 @@
 import { DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
-const r2Client = new S3Client({
-  region: 'auto',
-  endpoint: process.env.R2_S3_API,
-  credentials: {
-    accessKeyId: process.env.R2_ACCESS_KEY_ID || '',
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || '',
-  },
-});
-
-const BUCKET_NAME = process.env.R2_BUCKET_NAME || '';
-const PUBLIC_URL = process.env.R2_PUBLIC_URL || '';
+let r2Client: S3Client | undefined
 
 export async function uploadFile(
   file: Buffer,
@@ -19,24 +9,24 @@ export async function uploadFile(
   contentType: string = 'image/jpeg'
 ): Promise<string> {
   const command = new PutObjectCommand({
-    Bucket: BUCKET_NAME,
+    Bucket: requiredBucket(),
     Key: key,
     Body: file,
     ContentType: contentType,
   });
 
-  await r2Client.send(command);
+  await client().send(command);
   
-  return `${PUBLIC_URL}/${key}`;
+  return r2UploadStorage.publicUrl(key)
 }
 
 export async function deleteFile(key: string): Promise<void> {
   const command = new DeleteObjectCommand({
-    Bucket: BUCKET_NAME,
+    Bucket: requiredBucket(),
     Key: key,
   });
 
-  await r2Client.send(command);
+  await client().send(command);
 }
 
 export type R2UploadStorage = {
@@ -55,11 +45,12 @@ export type R2UploadStorage = {
     contentLength: number | null
     checksum: string | null
   }>
+  deleteObject(input: { key: string; bucket: string }): Promise<void>
   publicUrl(key: string): string
 }
 
 export const r2UploadStorage: R2UploadStorage = {
-  bucket: BUCKET_NAME,
+  get bucket() { return requiredBucket() },
   async presignPut({ key, contentType, contentLength, checksum, expiresInSeconds }) {
     const command = new PutObjectCommand({
       Bucket: requiredBucket(),
@@ -68,11 +59,11 @@ export const r2UploadStorage: R2UploadStorage = {
       ContentLength: contentLength,
       ...(checksum ? { ChecksumSHA256: checksum } : {}),
     })
-    return getSignedUrl(r2Client, command, { expiresIn: expiresInSeconds })
+    return getSignedUrl(client(), command, { expiresIn: expiresInSeconds })
   },
   async headObject({ key, bucket }) {
     if (bucket !== requiredBucket()) throw new Error('Unexpected R2 bucket')
-    const object = await r2Client.send(new HeadObjectCommand({ Bucket: bucket, Key: key, ChecksumMode: 'ENABLED' }))
+    const object = await client().send(new HeadObjectCommand({ Bucket: bucket, Key: key, ChecksumMode: 'ENABLED' }))
     return {
       key,
       bucket,
@@ -81,9 +72,12 @@ export const r2UploadStorage: R2UploadStorage = {
       checksum: object.ChecksumSHA256 ?? null,
     }
   },
+  async deleteObject({ key, bucket }) {
+    if (bucket !== requiredBucket()) throw new Error('Unexpected R2 bucket')
+    await client().send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))
+  },
   publicUrl(key) {
-    if (!PUBLIC_URL) throw new Error('R2_PUBLIC_URL environment variable is not defined')
-    return new URL(key, `${PUBLIC_URL.replace(/\/$/, '')}/`).toString()
+    return new URL(key, `${configuration().publicUrl.replace(/\/$/, '')}/`).toString()
   },
 }
 
@@ -105,6 +99,26 @@ export function getFileKeyFromUrl(url: string): string | null {
 }
 
 function requiredBucket(): string {
-  if (!BUCKET_NAME) throw new Error('R2_BUCKET_NAME environment variable is not defined')
-  return BUCKET_NAME
+  return configuration().bucket
+}
+
+function client(): S3Client {
+  if (r2Client) return r2Client
+  const config = configuration()
+  r2Client = new S3Client({ region: 'auto', endpoint: config.endpoint, credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey } })
+  return r2Client
+}
+
+function configuration(): { endpoint: string; accessKeyId: string; secretAccessKey: string; bucket: string; publicUrl: string } {
+  const endpoint = process.env.R2_S3_API
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY
+  const bucket = process.env.R2_BUCKET_NAME
+  const publicUrl = process.env.R2_PUBLIC_URL
+  if (!endpoint || !accessKeyId || !secretAccessKey || !bucket || !publicUrl) throw new Error('R2 configuration is incomplete')
+  for (const value of [endpoint, publicUrl]) {
+    const parsed = new URL(value)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('R2 URL configuration must use http(s)')
+  }
+  return { endpoint, accessKeyId, secretAccessKey, bucket, publicUrl }
 }

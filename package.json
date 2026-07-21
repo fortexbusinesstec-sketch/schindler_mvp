@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "db:migrate:mobile": "tsx scripts/migrate-mobile-v1.ts",
+    "uploads:cleanup-expired": "tsx scripts/cleanup-expired-mobile-uploads.ts",
     "db:hash-user-passwords": "tsx scripts/hash-user-passwords.ts"
   },
   "dependencies": {

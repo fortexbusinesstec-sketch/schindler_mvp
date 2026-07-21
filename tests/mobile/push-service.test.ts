@@ -242,6 +242,28 @@ describe('mobile push synchronization', () => {
       .toMatchObject({ status: 'completed', completed_at: '2026-07-20T10:00:00.000Z' })
   })
 
+  it('cannot rebind confirmed photo provenance to satisfy another required task', async () => {
+    client = await createPushDatabase()
+    await insertOrder(client, 'order-1', { status: 'in_progress' })
+    await insertTask(client, { id: 'generic-task', required: true, requiresPhoto: false })
+    await insertTask(client, { id: 'required-photo-task', required: true, requiresPhoto: true, photoCategory: 'AFTER' })
+    await client.execute({
+      sql: `INSERT INTO work_order_attachments (id, work_order_id, work_order_task_id, category, confirmed_at)
+            VALUES (?, ?, ?, ?, ?)`,
+      args: ['generic-photo', 'order-1', 'generic-task', 'BEFORE', '2026-07-20T10:00:00.000Z'],
+    })
+
+    const [result] = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [mutation('REGISTER_ATTACHMENT', {
+        attachment_id: 'generic-photo', task_id: 'required-photo-task', category: 'AFTER',
+      })],
+    }, { client })
+
+    expect(result).toMatchObject({ status: 'rejected' })
+    expect(await row(client, 'SELECT work_order_task_id, category FROM work_order_attachments WHERE id = ?', ['generic-photo']))
+      .toMatchObject({ work_order_task_id: 'generic-task', category: 'BEFORE' })
+  })
+
   it('derives signature storage and confirmation only from an authenticated confirmed signature upload', async () => {
     client = await createPushDatabase()
     await insertOrder(client, 'order-1')

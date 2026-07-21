@@ -19,7 +19,7 @@ export type PreparedUpload = {
   upload_id: string
   method: 'PUT'
   upload_url: string
-  required_headers: { 'Content-Type': string }
+  required_headers: { 'Content-Type': string; 'x-amz-checksum-sha256'?: string }
   expires_at: string
 }
 
@@ -46,7 +46,8 @@ export type PrepareUploadInput = {
 
 export type ConfirmUploadInput = Pick<PrepareUploadInput, 'userId' | 'deviceId' | 'workOrderId'> & { uploadId: string }
 
-type Database = Pick<Client, 'execute' | 'transaction'>
+type Queryable = Pick<Client, 'execute'>
+type Database = Queryable & Pick<Client, 'transaction'>
 type Runtime = {
   client?: Database
   storage?: UploadStorage
@@ -104,7 +105,11 @@ export async function prepareUpload(input: PrepareUploadInput, runtime: Runtime 
     expiresInSeconds: UPLOAD_EXPIRY_SECONDS,
   })
 
-  await client.execute({
+  const transaction = await client.transaction('write')
+  try {
+    await requireActiveOwnedOrder(transaction, input.workOrderId, input.userId)
+    if (input.taskId) await requireOrderTask(transaction, input.taskId, input.workOrderId)
+    await transaction.execute({
     sql: `INSERT INTO mobile_uploads (
             id, user_id, device_id, work_order_id, work_order_task_id, upload_token_hash,
             r2_key, content_type, file_size, checksum, upload_kind, category,
@@ -115,13 +120,20 @@ export async function prepareUpload(input: PrepareUploadInput, runtime: Runtime 
       input.contentType, input.fileSize, checksum, input.kind, input.category,
       input.kind === 'PHOTO' ? 'WORK_ORDER_ATTACHMENT' : 'WORK_ORDER_SIGNATURE', destinationId, expiresAt,
     ],
-  })
+    })
+    await transaction.commit()
+  } catch (error) {
+    if (!transaction.closed) await transaction.rollback()
+    throw error
+  } finally {
+    if (!transaction.closed) transaction.close()
+  }
 
   return {
     upload_id: uploadId,
     method: 'PUT',
     upload_url: uploadUrl,
-    required_headers: { 'Content-Type': input.contentType },
+    required_headers: { 'Content-Type': input.contentType, ...(checksum ? { 'x-amz-checksum-sha256': checksum } : {}) },
     expires_at: expiresAt,
   }
 }
@@ -133,7 +145,7 @@ export async function confirmUpload(input: ConfirmUploadInput, runtime: Runtime 
   const createId = runtime.createId ?? randomUUID
 
   await requireActiveOwnedOrder(client, input.workOrderId, input.userId)
-  const upload = await preparedUpload(client, input)
+  let upload = await preparedUpload(client, input)
   validatePreparedProvenance(upload, input.workOrderId)
   if (upload.work_order_task_id) await requireOrderTask(client, upload.work_order_task_id, input.workOrderId)
   if (upload.completed_at || upload.confirmed_at) return alreadyConfirmed(client, upload)
@@ -149,13 +161,23 @@ export async function confirmUpload(input: ConfirmUploadInput, runtime: Runtime 
   if (
     object.key !== upload.r2_key || object.bucket !== storage.bucket ||
     object.contentType !== upload.content_type || object.contentLength !== integer(upload.file_size) ||
-    (upload.checksum !== null && object.checksum !== null && object.checksum !== upload.checksum)
+    (upload.checksum !== null && object.checksum !== upload.checksum)
   ) {
     throw new UploadServiceError('Uploaded object does not match its prepared declaration', 409)
   }
 
   const transaction = await client.transaction('write')
   try {
+    await requireActiveOwnedOrder(transaction, input.workOrderId, input.userId)
+    const current = await preparedUpload(transaction, input)
+    validatePreparedProvenance(current, input.workOrderId)
+    if (current.work_order_task_id) await requireOrderTask(transaction, current.work_order_task_id, input.workOrderId)
+    if (current.completed_at || current.confirmed_at) {
+      const result = await alreadyConfirmed(transaction, current)
+      await transaction.rollback()
+      return result
+    }
+    upload = current
     const confirmedAt = now.toISOString()
     const provenanceChecksum = object.checksum ?? upload.checksum
     let confirmation: UploadConfirmation
@@ -205,6 +227,33 @@ export async function confirmUpload(input: ConfirmUploadInput, runtime: Runtime 
   }
 }
 
+export async function cleanupExpiredUploads(input: {
+  client?: Database
+  storage?: UploadStorage
+  now?: () => Date
+  limit?: number
+} = {}): Promise<{ deleted: number }> {
+  const client = input.client ?? (await database())
+  const storage = input.storage ?? r2UploadStorage
+  const now = (input.now ?? (() => new Date()))().toISOString()
+  const limit = Math.max(1, Math.min(input.limit ?? 100, 500))
+  const rows = (await client.execute({
+    sql: `SELECT id, r2_key FROM mobile_uploads
+          WHERE expires_at <= ? AND completed_at IS NULL AND confirmed_at IS NULL LIMIT ?`, args: [now, limit],
+  })).rows
+  let deleted = 0
+  for (const row of rows) {
+    if (typeof row.id !== 'string' || typeof row.r2_key !== 'string') continue
+    try { await storage.deleteObject({ key: row.r2_key, bucket: storage.bucket }) } catch (error) { if (!isMissingObject(error)) continue }
+    const result = await client.execute({
+      sql: 'DELETE FROM mobile_uploads WHERE id = ? AND completed_at IS NULL AND confirmed_at IS NULL AND expires_at <= ?',
+      args: [row.id, now],
+    })
+    deleted += result.rowsAffected
+  }
+  return { deleted }
+}
+
 function validateDeclaration(input: PrepareUploadInput): void {
   if (!nonEmpty(input.workOrderId)) throw new UploadServiceError('work_order_id is required')
   if (!ALLOWED_CONTENT_TYPES.has(input.contentType)) throw new UploadServiceError('Unsupported upload content type')
@@ -229,7 +278,7 @@ function validatePreparedProvenance(upload: PreparedRow, workOrderId: string): v
   if (!validPhoto && !validSignature) throw new UploadServiceError('Prepared upload provenance is invalid', 409)
 }
 
-async function preparedUpload(client: Database, input: ConfirmUploadInput): Promise<PreparedRow> {
+async function preparedUpload(client: Queryable, input: ConfirmUploadInput): Promise<PreparedRow> {
   const result = await client.execute({
     sql: `SELECT id, user_id, device_id, work_order_id, work_order_task_id, r2_key, content_type, file_size,
                  checksum, upload_kind, category, destination_entity_type, destination_entity_id, expires_at,
@@ -243,7 +292,7 @@ async function preparedUpload(client: Database, input: ConfirmUploadInput): Prom
   return upload
 }
 
-async function alreadyConfirmed(client: Database, upload: PreparedRow): Promise<UploadConfirmation> {
+async function alreadyConfirmed(client: Queryable, upload: PreparedRow): Promise<UploadConfirmation> {
   if (upload.upload_kind === 'PHOTO') {
     const attachment = (await client.execute({
       sql: 'SELECT id FROM work_order_attachments WHERE id = ? AND work_order_id = ? LIMIT 1',
@@ -261,16 +310,16 @@ async function alreadyConfirmed(client: Database, upload: PreparedRow): Promise<
   throw new UploadServiceError('Confirmed upload provenance is invalid', 409)
 }
 
-async function requireActiveOwnedOrder(client: Database, workOrderId: string, userId: string): Promise<void> {
+async function requireActiveOwnedOrder(client: Queryable, workOrderId: string, userId: string): Promise<void> {
   const order = (await client.execute({
     sql: `SELECT id FROM work_orders
-          WHERE id = ? AND assigned_technician_id = ? AND status NOT IN ('cancelled', 'completed') LIMIT 1`,
+          WHERE id = ? AND assigned_technician_id = ? AND status IN ('assigned', 'in_progress') LIMIT 1`,
     args: [workOrderId, userId],
   })).rows[0]
   if (!order) throw new UploadServiceError('Work order is not assigned to this technician', 403)
 }
 
-async function requireOrderTask(client: Database, taskId: string, workOrderId: string): Promise<void> {
+async function requireOrderTask(client: Queryable, taskId: string, workOrderId: string): Promise<void> {
   const task = (await client.execute({
     sql: 'SELECT id FROM work_order_tasks WHERE id = ? AND work_order_id = ? LIMIT 1', args: [taskId, workOrderId],
   })).rows[0]

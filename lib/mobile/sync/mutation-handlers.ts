@@ -203,26 +203,20 @@ async function handleRemoveMaterial(context: HandlerContext): Promise<HandlerWri
 async function handleRegisterAttachment(context: HandlerContext): Promise<HandlerWrite> {
   const payload = valueFor(context, 'REGISTER_ATTACHMENT')
   const attachment = (await context.transaction.execute({
-    sql: `SELECT id FROM work_order_attachments
+    sql: `SELECT id, work_order_task_id, category FROM work_order_attachments
           WHERE id = ? AND work_order_id = ? AND confirmed_at IS NOT NULL`,
     args: [payload.attachment_id, context.order.id],
   })).rows[0]
   if (!attachment) throw new RejectedMutationError('Attachment is not confirmed for this work order')
-  if (payload.task_id !== null) {
-    const task = (await context.transaction.execute({
-      sql: 'SELECT id FROM work_order_tasks WHERE id = ? AND work_order_id = ?',
-      args: [payload.task_id, context.order.id],
-    })).rows[0]
-    if (!task) throw new RejectedMutationError('Task does not belong to this work order')
+  if (payload.task_id !== attachment.work_order_task_id || payload.category !== attachment.category) {
+    throw new RejectedMutationError('Confirmed attachment provenance cannot be changed')
   }
   return {
     operation: 'REGISTER_ATTACHMENT',
     payload,
     statements: [{
-      sql: `UPDATE work_order_attachments
-            SET work_order_task_id = COALESCE(?, work_order_task_id), category = COALESCE(?, category)
-            WHERE id = ? AND work_order_id = ?`,
-      args: [payload.task_id, payload.category, payload.attachment_id, context.order.id],
+      sql: 'UPDATE work_order_attachments SET id = id WHERE id = ? AND work_order_id = ?',
+      args: [payload.attachment_id, context.order.id],
     }],
   }
 }
