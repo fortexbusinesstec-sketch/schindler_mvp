@@ -1,6 +1,25 @@
 import Foundation
 
-struct APIClient: Sendable {
+protocol APIRequesting: Sendable {
+  func request<T: Decodable & Sendable>(
+    _ type: T.Type,
+    method: String,
+    path: String,
+    queryItems: [URLQueryItem],
+    body: (any Encodable & Sendable)?,
+    authenticated: Bool
+  ) async throws -> T
+
+  func request(
+    method: String,
+    path: String,
+    queryItems: [URLQueryItem],
+    body: (any Encodable & Sendable)?,
+    authenticated: Bool
+  ) async throws
+}
+
+struct APIClient: APIRequesting, Sendable {
   var baseURL: URL
   var session: URLSession
   var accessTokenProvider: @Sendable () async -> String?
