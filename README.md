@@ -2,6 +2,11 @@
 
 Sistema de gestión integral para operaciones de Schindler, desarrollado con Next.js, React y Turso.
 
+## Apps del monorepo
+
+- **Admin web (Next.js):** este directorio — autenticación, catálogos y operaciones.
+- **Schindler Field (iOS):** app nativa offline-first para técnicos — ver [`ios/SchindlerField/README.md`](ios/SchindlerField/README.md).
+
 ## Características
 
 - ✅ Sistema de autenticación moderno y seguro
