@@ -36,7 +36,7 @@
 | 7. Sync push, idempotencia y conflictos | Completa; revisión limpia tras correcciones de seguridad | `abeec8d`, `d02ccda`, `327443a`, `e6128e9` | 83/83 Vitest, TypeScript, lint enfocado y build pasan |
 | 8. Cargas R2 seguras | Completa; revisión limpia tras correcciones de seguridad | `8a978ae`, `9e51556`, `a409148`, `c92a8fc` | 105/105 Vitest, TypeScript, lint enfocado y build pasan |
 | 9. Sesión web y cierre de APIs inseguras | Completa; revisión limpia tras cierre integral | `189c89e`, `83a85c2`, `e35c73e` | 153/153 Vitest, TypeScript, lint enfocado y build pasan |
-| 10. Migración y flujo end-to-end | Flujo local completo; migración remota bloqueada por seguridad | `0e7a7cc`, `3104ed0`, `dfee621` | E2E 2/2 y suite 155/155; TypeScript y lint enfocado pasan; build bloqueado por timeout Turso durante prerender |
+| 10. Migración y flujo end-to-end | Flujo local completo; revisión limpia; migración remota bloqueada por seguridad | `0e7a7cc`, `3104ed0`, `dfee621` | E2E 2/2, suite 155/155, TypeScript, lint backend y build pasan |
 
 ## Línea base conocida
 
@@ -73,4 +73,5 @@ Después de cada tarea revisada:
 
 - No se ejecutaron `db:migrate:mobile` ni `hash-user-passwords.ts` contra Turso.
 - Para autorizar esas mutaciones se requiere confirmar que la URL configurada corresponde a desarrollo y que existe un backup recuperable.
-- El último build compiló y pasó tipos, pero el prerender de `/admin/clients` agotó el tiempo de conexión de solo lectura hacia Turso; el build anterior de Task 9 sí había finalizado correctamente antes de este problema externo.
+- Un build intermedio agotó la conexión de solo lectura hacia Turso durante el prerender de `/admin/clients`; el reintento final completó las 44 páginas correctamente.
+- El lint global conserva 41 errores y 16 advertencias heredadas en UI/API antiguas; `lib/mobile`, `lib/auth`, `lib/db`, `app/api/mobile`, `tests` y `scripts` pasan el lint enfocado.
