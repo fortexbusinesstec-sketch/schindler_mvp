@@ -51,21 +51,34 @@ struct WorkOrderDetailView: View {
       }
 
       if isStarted {
-        Section("Tareas") {
+        Section {
           if sortedTasks.isEmpty {
             Text("Sin tareas en esta OT.")
               .foregroundStyle(.secondary)
           } else {
-            ForEach(sortedTasks, id: \.id) { task in
+            ForEach(Array(sortedTasks.enumerated()), id: \.element.id) { index, task in
               TaskFormView(
                 order: order,
                 task: task,
+                stepNumber: index + 1,
                 isReadOnly: isReadOnly,
                 executionStore: appModel.executionStore,
                 uploadPipeline: appModel.uploadPipeline,
                 onChanged: { appModel.refreshPendingCount() }
               )
+              .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+              .listRowBackground(Color.clear)
+              .listRowSeparator(.hidden)
             }
+          }
+        } header: {
+          HStack {
+            Text("Tareas")
+            Spacer()
+            Text("\(answeredTaskCount)/\(sortedTasks.count)")
+              .font(.subheadline.weight(.semibold))
+              .foregroundStyle(SchindlerTheme.secondaryLabel)
+              .accessibilityLabel("\(answeredTaskCount) de \(sortedTasks.count) tareas respondidas")
           }
         }
 
