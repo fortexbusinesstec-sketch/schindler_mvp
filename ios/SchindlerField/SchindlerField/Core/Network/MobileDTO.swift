@@ -116,6 +116,14 @@ enum MobileDTO {
     var payload: [String: JSONValue]
   }
 
+  struct PushRequest: Codable, Sendable {
+    var mutations: [Mutation]
+  }
+
+  struct PushResponse: Codable, Sendable {
+    var mutations: [MutationResult]
+  }
+
   struct MutationResult: Codable, Sendable {
     var mutationId: String
     var status: String

@@ -103,13 +103,19 @@ final class FakeAPIClient: APIRequesting, @unchecked Sendable {
   private var loginTokens: MobileDTO.AuthTokens?
   private var refreshTokens: MobileDTO.AuthTokens?
   private var pullResponse: MobileDTO.PullResponse?
+  private var pushResults: [MobileDTO.MutationResult]?
+  var stubPushHandler: (@Sendable ([MobileDTO.Mutation]) -> [MobileDTO.MutationResult])?
+  var pushAutoApply = false
   private(set) var loginCallCount = 0
   private(set) var refreshCallCount = 0
   private(set) var logoutCallCount = 0
   private(set) var pullCallCount = 0
+  private(set) var pushCallCount = 0
   private(set) var lastLoginEmail: String?
   private(set) var lastRefreshToken: String?
   private(set) var lastPullCursor: String?
+  private(set) var lastPushMutationIds: [String] = []
+  private(set) var pushBatchSizes: [Int] = []
   var pullUnauthorizedBeforeSuccess = false
   var pullTransportError = false
   private var didEmitPullUnauthorized = false
@@ -124,6 +130,12 @@ final class FakeAPIClient: APIRequesting, @unchecked Sendable {
 
   func stubPull(_ response: MobileDTO.PullResponse) {
     pullResponse = response
+  }
+
+  func stubPush(_ results: [MobileDTO.MutationResult]) {
+    pushResults = results
+    stubPushHandler = nil
+    pushAutoApply = false
   }
 
   func request<T: Decodable & Sendable>(
@@ -170,6 +182,35 @@ final class FakeAPIClient: APIRequesting, @unchecked Sendable {
       }
       guard let pull = pullResponse else { throw APIError.invalidResponse }
       return try cast(pull, to: type)
+    }
+    if normalized.hasSuffix("sync/push") {
+      guard authenticated else {
+        throw APIError.unauthorized(code: "missing_token", message: "Access token required")
+      }
+      pushCallCount += 1
+      guard let body else { throw APIError.invalidResponse }
+      let data = try JSONEncoder.mobile.encode(AnyEncodableBox(body))
+      let request = try JSONDecoder.mobile.decode(MobileDTO.PushRequest.self, from: data)
+      lastPushMutationIds = request.mutations.map(\.mutationId)
+      pushBatchSizes.append(request.mutations.count)
+      let results: [MobileDTO.MutationResult]
+      if pushAutoApply {
+        results = request.mutations.map {
+          MobileDTO.MutationResult(
+            mutationId: $0.mutationId,
+            status: "applied",
+            serverRevision: max(2, $0.baseRevision + 1),
+            message: nil
+          )
+        }
+      } else if let stubPushHandler {
+        results = stubPushHandler(request.mutations)
+      } else if let pushResults {
+        results = pushResults
+      } else {
+        throw APIError.invalidResponse
+      }
+      return try cast(MobileDTO.PushResponse(mutations: results), to: type)
     }
     throw APIError.invalidResponse
   }
