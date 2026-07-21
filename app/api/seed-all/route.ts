@@ -123,17 +123,63 @@ export async function GET(request: Request) {
       });
     }
     
-    // 9. Crear órdenes de trabajo demo
-    await db.execute({
-      sql: `
-        INSERT INTO work_orders (id, work_order_type, creation_source, client_id, cost_center_id, equipment_id,
-        assigned_technician_id, status, created_at) VALUES 
-        ('OT-001', 'EMERGENCY', 'CALL_CENTER', ?, ?, ?, ?, 'completed', '2026-07-17 10:00:00'),
-        ('OT-002', 'CORRECTIVE', 'AHEAD', ?, ?, ?, ?, 'in_progress', '2026-07-19 14:30:00'),
-        ('OT-003', 'CORRECTIVE', 'AHEAD', ?, ?, ?, ?, 'pending', '2026-07-19 16:45:00')
-      `,
-      args: [clientId, 'CC-001', 'EQ-001', 'TECH-001', clientId, 'CC-001', 'EQ-001', 'TECH-001', clientId, 'CC-002', 'EQ-002', 'TECH-002']
-    });
+    // 9. Crear órdenes de trabajo demo (via createWorkOrder so tasks are snapshotted)
+    const { createWorkOrder } = await import('@/lib/mobile/orders/work-order-service');
+    const { seedDefaultTaskTemplates } = await import('@/lib/mobile/orders/seed-task-templates');
+    await seedDefaultTaskTemplates(db);
+
+    const { randomUUID } = await import('node:crypto');
+    const fixedWorkOrderId = (workOrderId: string) => {
+      let used = false;
+      return () => {
+        if (!used) {
+          used = true;
+          return workOrderId;
+        }
+        return randomUUID();
+      };
+    };
+
+    await createWorkOrder({
+      work_order_type: 'EMERGENCY',
+      creation_source: 'CALL_CENTER',
+      client_id: clientId,
+      cost_center_id: 'CC-001',
+      equipment_id: 'EQ-001',
+      emergency_type: 'ELEVATOR_STOPPED',
+      emergency_justification: 'Ascensor detenido entre pisos',
+      assigned_technician_id: 'TECH-001',
+      status: 'completed',
+      visit_date_time: '2026-07-17 10:00:00',
+    }, { client: db, createId: fixedWorkOrderId('OT-001') });
+
+    await createWorkOrder({
+      work_order_type: 'CORRECTIVE',
+      creation_source: 'AHEAD',
+      client_id: clientId,
+      cost_center_id: 'CC-001',
+      equipment_id: 'EQ-001',
+      component_id: 'COMP-001',
+      action_type: 'REPAIR',
+      corrective_justification: 'Mantenimiento correctivo demo',
+      assigned_technician_id: 'TECH-001',
+      status: 'in_progress',
+      visit_date_time: '2026-07-19 14:30:00',
+    }, { client: db, createId: fixedWorkOrderId('OT-002') });
+
+    await createWorkOrder({
+      work_order_type: 'CORRECTIVE',
+      creation_source: 'AHEAD',
+      client_id: clientId,
+      cost_center_id: 'CC-002',
+      equipment_id: 'EQ-002',
+      component_id: 'COMP-002',
+      action_type: 'REPLACEMENT',
+      corrective_justification: 'Reemplazo demo',
+      assigned_technician_id: 'TECH-002',
+      status: 'pending',
+      visit_date_time: '2026-07-19 16:45:00',
+    }, { client: db, createId: fixedWorkOrderId('OT-003') });
     
     return NextResponse.json({
       success: true,

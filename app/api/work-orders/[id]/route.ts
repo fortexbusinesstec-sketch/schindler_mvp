@@ -1,6 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import db from '@/lib/db';
 import { requireAdminRequest } from '@/lib/auth/guards';
+import {
+  selectTaskTemplate,
+  snapshotTasks,
+  type WorkOrderType,
+} from '@/lib/mobile/orders/work-order-service';
+import {
+  countActiveTaskTemplates,
+  seedDefaultTaskTemplates,
+} from '@/lib/mobile/orders/seed-task-templates';
 
 export async function GET(
   request: Request,
@@ -63,7 +73,7 @@ export async function PUT(
 
     try {
       const existing = await transaction.execute({
-        sql: `SELECT assigned_technician_id, server_revision
+        sql: `SELECT assigned_technician_id, server_revision, work_order_type, component_id, emergency_type
               FROM work_orders
               WHERE id = ?`,
         args: [id],
@@ -80,6 +90,12 @@ export async function PUT(
         const currentRevision = integerOr(current.server_revision, 1);
         const nextRevision = currentRevision + 1;
         const updatedAt = new Date().toISOString();
+        const snappedTaskCount = await snapshotMissingTasksInTransaction(transaction, {
+          id,
+          workOrderType: current.work_order_type,
+          componentId: typeof current.component_id === 'string' ? current.component_id : null,
+          emergencyType: typeof current.emergency_type === 'string' ? current.emergency_type : null,
+        });
 
         await transaction.execute({
           sql: `UPDATE work_orders
@@ -102,6 +118,9 @@ export async function PUT(
               status,
               assigned_technician_id: assignedTechnicianId,
               previous_assigned_technician_id: previousTechnicianId,
+              ...(snappedTaskCount > 0
+                ? { reason: 'TASK_TEMPLATE_BACKFILL', task_count: snappedTaskCount }
+                : {}),
             }),
           ],
         });
@@ -125,7 +144,54 @@ export async function PUT(
   }
 }
 
+async function snapshotMissingTasksInTransaction(
+  transaction: { execute: typeof db.execute },
+  order: {
+    id: string
+    workOrderType: unknown
+    componentId: string | null
+    emergencyType: string | null
+  },
+): Promise<number> {
+  if (order.workOrderType !== 'CORRECTIVE' && order.workOrderType !== 'EMERGENCY') return 0
+
+  const existingTasks = await transaction.execute({
+    sql: 'SELECT COUNT(*) AS count FROM work_order_tasks WHERE work_order_id = ?',
+    args: [order.id],
+  })
+  const existingCount = integerOr(existingTasks.rows[0]?.count, 0)
+  if (existingCount > 0) return 0
+
+  let templates = await selectTaskTemplate({
+    workOrderType: order.workOrderType as WorkOrderType,
+    componentId: order.componentId,
+    emergencyType: order.emergencyType,
+  }, transaction)
+
+  if (templates.length === 0 && await countActiveTaskTemplates(transaction) === 0) {
+    await seedDefaultTaskTemplates({
+      execute: (statement) => transaction.execute(statement),
+      batch: async (statements) => {
+        for (const statement of statements) {
+          await transaction.execute(statement)
+        }
+      },
+    })
+    templates = await selectTaskTemplate({
+      workOrderType: order.workOrderType as WorkOrderType,
+      componentId: order.componentId,
+      emergencyType: order.emergencyType,
+    }, transaction)
+  }
+
+  for (const statement of snapshotTasks(order.id, templates, randomUUID)) {
+    await transaction.execute(statement)
+  }
+  return templates.length
+}
+
 function integerOr(value: unknown, fallback: number): number {
+
   if (typeof value === 'number' && Number.isSafeInteger(value)) return value;
   if (typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value)) return Number(value);
   return fallback;

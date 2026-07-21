@@ -10,9 +10,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "db:migrate:mobile": "tsx scripts/migrate-mobile-v1.ts",
-    "uploads:cleanup-expired": "tsx scripts/cleanup-expired-mobile-uploads.ts",
-    "db:hash-user-passwords": "tsx scripts/hash-user-passwords.ts"
+    "db:migrate:mobile": "tsx --env-file=.env scripts/migrate-mobile-v1.ts",
+    "uploads:cleanup-expired": "tsx --env-file=.env scripts/cleanup-expired-mobile-uploads.ts",
+    "db:hash-user-passwords": "tsx --env-file=.env scripts/hash-user-passwords.ts",
+    "db:seed:task-templates": "tsx --env-file=.env scripts/seed-task-templates.ts",
+    "db:backfill:work-order-tasks": "tsx --env-file=.env scripts/backfill-work-order-tasks.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1090.0",

@@ -46,6 +46,8 @@ describe('POST /api/work-orders', () => {
     await expect(response.json()).resolves.toEqual({
       success: true,
       workOrder: { id: 'WO-1', ...validPayload },
+      taskCount: 1,
+      warning: null,
     })
   })
 

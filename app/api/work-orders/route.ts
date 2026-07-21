@@ -95,11 +95,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid work order payload' }, { status: 400 });
     }
 
-    const { workOrder } = await createWorkOrder(input);
+    const { workOrder, taskCount, warning } = await createWorkOrder(input);
     
     return NextResponse.json({ 
       success: true, 
       workOrder,
+      taskCount,
+      warning,
     });
   } catch (error) {
     console.error('Error in POST /api/work-orders:', error);

@@ -9,6 +9,10 @@ import {
   type TaskTemplateDatabase,
   type TaskTemplateSelectionInput,
 } from '@/lib/mobile/orders/task-template-repository'
+import {
+  countActiveTaskTemplates,
+  seedDefaultTaskTemplates,
+} from '@/lib/mobile/orders/seed-task-templates'
 
 export type WorkOrderType = 'CORRECTIVE' | 'EMERGENCY'
 
@@ -79,11 +83,19 @@ export async function createWorkOrder(
   const client = options.client ?? db
   const createId = options.createId ?? randomUUID
   const id = createId()
-  const templates = await selectTaskTemplate({
+  let templates = await selectTaskTemplate({
     workOrderType: input.work_order_type,
     componentId: input.component_id,
     emergencyType: input.emergency_type,
   }, client)
+  if (templates.length === 0 && await countActiveTaskTemplates(client) === 0) {
+    await seedDefaultTaskTemplates(client)
+    templates = await selectTaskTemplate({
+      workOrderType: input.work_order_type,
+      componentId: input.component_id,
+      emergencyType: input.emergency_type,
+    }, client)
+  }
   const taskStatements = snapshotTasks(id, templates, createId)
   const warning = templates.length === 0
     ? { code: 'WORK_ORDER_TASK_TEMPLATE_MISSING' as const, message: 'No active task template applies to this work order' }

@@ -101,10 +101,41 @@ describe('work order task templates', () => {
     expect(JSON.parse(changeLog.payload_json as string)).toMatchObject({ assigned_technician_id: 'technician-1' })
   })
 
-  it('creates no tasks and writes a structured administrative warning when no template applies', async () => {
+  it('seeds default templates when the catalog is empty and snapshots those tasks', async () => {
     client = await createWorkOrderDatabase()
 
-    await createWorkOrder(workOrderInput({ work_order_type: 'EMERGENCY', component_id: undefined, action_type: undefined, emergency_type: 'OTHER_INCIDENT' }), {
+    const created = await createWorkOrder(workOrderInput({
+      work_order_type: 'EMERGENCY',
+      component_id: undefined,
+      action_type: undefined,
+      emergency_type: 'OTHER_INCIDENT',
+      emergency_justification: 'Trapped call',
+      corrective_justification: undefined,
+    }), {
+      client,
+      createId: (() => {
+        let n = 0
+        return () => {
+          n += 1
+          return n === 1 ? 'WO-seeded-defaults' : `task-${n}`
+        }
+      })(),
+    })
+
+    const tasks = (await client.execute('SELECT title FROM work_order_tasks WHERE work_order_id = \'WO-seeded-defaults\' ORDER BY order_index')).rows
+    const warning = (await client.execute('SELECT id FROM audit_events WHERE entity_id = \'WO-seeded-defaults\'')).rows
+
+    expect(created.taskCount).toBeGreaterThan(0)
+    expect(created.warning).toBeNull()
+    expect(tasks.length).toBe(created.taskCount)
+    expect(warning).toEqual([])
+  })
+
+  it('creates no tasks and writes a structured administrative warning when catalog has templates but none apply', async () => {
+    client = await createWorkOrderDatabase()
+    await insertTemplates(client, [template('corrective-only', 'WORK_ORDER_TYPE', 'CORRECTIVE')])
+
+    await createWorkOrder(workOrderInput({ work_order_type: 'EMERGENCY', component_id: undefined, action_type: undefined, emergency_type: 'OTHER_INCIDENT', emergency_justification: 'Other', corrective_justification: undefined }), {
       client,
       createId: (() => {
         const ids = ['WO-no-template']
