@@ -59,7 +59,11 @@ export const r2UploadStorage: R2UploadStorage = {
       ContentLength: contentLength,
       ...(checksum ? { ChecksumSHA256: checksum } : {}),
     })
-    return getSignedUrl(client(), command, { expiresIn: expiresInSeconds })
+    return getSignedUrl(client(), command, {
+      expiresIn: expiresInSeconds,
+      signableHeaders: new Set(['content-type']),
+      ...(checksum ? { unhoistableHeaders: new Set(['x-amz-checksum-sha256']) } : {}),
+    })
   },
   async headObject({ key, bucket }) {
     if (bucket !== requiredBucket()) throw new Error('Unexpected R2 bucket')

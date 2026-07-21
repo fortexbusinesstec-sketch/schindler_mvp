@@ -164,6 +164,24 @@ describe('secure mobile uploads', () => {
     expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_attachments')).toBe(0)
   })
 
+  it('does not publish when the upload expires after HeadObject but before the final transaction', async () => {
+    client = await createUploadDatabase()
+    const storage = fakeStorage()
+    let currentTime = new Date(now)
+    const clockedRuntime = { ...runtime(storage), now: () => currentTime }
+    const prepared = await prepareUpload({
+      ...context, workOrderId: 'order-1', taskId: 'task-1', category: 'AFTER', kind: 'PHOTO', contentType: 'image/png', fileSize: 144,
+    }, clockedRuntime)
+    storage.headObject = vi.fn(async ({ key, bucket }) => {
+      currentTime = new Date('2026-07-20T10:10:00.000Z')
+      return { key, bucket, contentType: 'image/png', contentLength: 144, checksum: null }
+    })
+
+    await expect(confirmUpload({ ...context, workOrderId: 'order-1', uploadId: prepared.upload_id }, clockedRuntime))
+      .rejects.toMatchObject({ message: 'Prepared upload has expired' })
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_attachments')).toBe(0)
+  })
+
   it('does not publish metadata when HeadObject cannot find the prepared object', async () => {
     client = await createUploadDatabase()
     const storage = fakeStorage()

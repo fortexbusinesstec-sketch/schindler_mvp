@@ -178,7 +178,9 @@ export async function confirmUpload(input: ConfirmUploadInput, runtime: Runtime 
       return result
     }
     upload = current
-    const confirmedAt = now.toISOString()
+    const commitNow = (runtime.now ?? (() => new Date()))()
+    if (new Date(upload.expires_at).getTime() <= commitNow.getTime()) throw new UploadServiceError('Prepared upload has expired', 409)
+    const confirmedAt = commitNow.toISOString()
     const provenanceChecksum = object.checksum ?? upload.checksum
     let confirmation: UploadConfirmation
     if (upload.upload_kind === 'PHOTO') {
@@ -244,12 +246,13 @@ export async function cleanupExpiredUploads(input: {
   let deleted = 0
   for (const row of rows) {
     if (typeof row.id !== 'string' || typeof row.r2_key !== 'string') continue
-    try { await storage.deleteObject({ key: row.r2_key, bucket: storage.bucket }) } catch (error) { if (!isMissingObject(error)) continue }
     const result = await client.execute({
       sql: 'DELETE FROM mobile_uploads WHERE id = ? AND completed_at IS NULL AND confirmed_at IS NULL AND expires_at <= ?',
       args: [row.id, now],
     })
-    deleted += result.rowsAffected
+    if (result.rowsAffected !== 1) continue
+    try { await storage.deleteObject({ key: row.r2_key, bucket: storage.bucket }) } catch (error) { if (!isMissingObject(error)) throw error }
+    deleted += 1
   }
   return { deleted }
 }
