@@ -35,8 +35,8 @@
 | 6. Sync pull autorizado | Completa; revisión limpia tras correcciones | `2c3cd48`, `10ff81a`, `4888294`, `1cc25f9` | 59/59 Vitest, TypeScript, lint enfocado y build pasan |
 | 7. Sync push, idempotencia y conflictos | Completa; revisión limpia tras correcciones de seguridad | `abeec8d`, `d02ccda`, `327443a`, `e6128e9` | 83/83 Vitest, TypeScript, lint enfocado y build pasan |
 | 8. Cargas R2 seguras | Completa; revisión limpia tras correcciones de seguridad | `8a978ae`, `9e51556`, `a409148`, `c92a8fc` | 105/105 Vitest, TypeScript, lint enfocado y build pasan |
-| 9. Sesión web y cierre de APIs inseguras | Siguiente | — | — |
-| 10. Migración y flujo end-to-end | Pendiente | — | — |
+| 9. Sesión web y cierre de APIs inseguras | Completa; revisión limpia tras cierre integral | `189c89e`, `83a85c2`, `e35c73e` | 153/153 Vitest, TypeScript, lint enfocado y build pasan |
+| 10. Migración y flujo end-to-end | Siguiente | — | — |
 
 ## Línea base conocida
 
@@ -58,7 +58,7 @@
 
 ## Próxima acción
 
-Generar el brief de Task 9 e implementar con TDD sesiones web seguras, autorización por rol y el cierre de endpoints administrativos o de desarrollo expuestos.
+Generar el brief de Task 10, verificar el entorno de desarrollo, ejecutar únicamente migraciones controladas y validar el flujo end-to-end sin tocar producción.
 
 ## Regla de actualización
 
