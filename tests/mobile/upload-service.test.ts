@@ -242,6 +242,40 @@ describe('secure mobile uploads', () => {
     expect(storage.deleteObject).toHaveBeenCalledWith(expect.objectContaining({ key: expect.stringContaining('ot/') }))
     expect(await scalar(client, 'SELECT COUNT(*) AS count FROM mobile_uploads')).toBe(0)
   })
+
+  it('keeps an expired row after a transient R2 delete failure and removes it on a later retry', async () => {
+    client = await createUploadDatabase()
+    const storage = fakeStorage()
+    const prepared = await prepareUpload({
+      ...context, workOrderId: 'order-1', taskId: 'task-1', category: 'AFTER', kind: 'PHOTO', contentType: 'image/png', fileSize: 100,
+    }, runtime(storage))
+    await client.execute({ sql: 'UPDATE mobile_uploads SET expires_at = ? WHERE id = ?', args: ['2020-01-01T00:00:00.000Z', prepared.upload_id] })
+    storage.deleteObject = vi.fn()
+      .mockRejectedValueOnce(new Error('temporary R2 failure'))
+      .mockResolvedValueOnce(undefined)
+
+    await expect(cleanupExpiredUploads({ client, storage, now: () => now })).resolves.toEqual({ deleted: 0 })
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM mobile_uploads')).toBe(1)
+    await expect(cleanupExpiredUploads({ client, storage, now: () => now })).resolves.toEqual({ deleted: 1 })
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM mobile_uploads')).toBe(0)
+  })
+
+  it('treats an already-missing expired R2 object as safely cleaned up', async () => {
+    client = await createUploadDatabase()
+    const storage = fakeStorage()
+    const prepared = await prepareUpload({
+      ...context, workOrderId: 'order-1', taskId: 'task-1', category: 'AFTER', kind: 'PHOTO', contentType: 'image/png', fileSize: 100,
+    }, runtime(storage))
+    await client.execute({ sql: 'UPDATE mobile_uploads SET expires_at = ? WHERE id = ?', args: ['2020-01-01T00:00:00.000Z', prepared.upload_id] })
+    storage.deleteObject = vi.fn(async () => {
+      const missing = new Error('already missing')
+      missing.name = 'NotFound'
+      throw missing
+    })
+
+    await expect(cleanupExpiredUploads({ client, storage, now: () => now })).resolves.toEqual({ deleted: 1 })
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM mobile_uploads')).toBe(0)
+  })
 })
 
 function runtime(storage: UploadStorage) {
