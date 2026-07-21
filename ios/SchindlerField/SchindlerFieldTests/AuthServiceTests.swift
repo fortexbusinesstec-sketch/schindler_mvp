@@ -106,16 +106,21 @@ final class FakeAPIClient: APIRequesting, @unchecked Sendable {
   private var pushResults: [MobileDTO.MutationResult]?
   var stubPushHandler: (@Sendable ([MobileDTO.Mutation]) -> [MobileDTO.MutationResult])?
   var pushAutoApply = false
+  private var preparedUpload: MobileDTO.PreparedUpload?
+  private var uploadConfirmation: MobileDTO.UploadConfirmation?
   private(set) var loginCallCount = 0
   private(set) var refreshCallCount = 0
   private(set) var logoutCallCount = 0
   private(set) var pullCallCount = 0
   private(set) var pushCallCount = 0
+  private(set) var prepareCallCount = 0
+  private(set) var confirmCallCount = 0
   private(set) var lastLoginEmail: String?
   private(set) var lastRefreshToken: String?
   private(set) var lastPullCursor: String?
   private(set) var lastPushMutationIds: [String] = []
   private(set) var pushBatchSizes: [Int] = []
+  private(set) var lastPrepareKind: String?
   var pullUnauthorizedBeforeSuccess = false
   var pullTransportError = false
   private var didEmitPullUnauthorized = false
@@ -136,6 +141,14 @@ final class FakeAPIClient: APIRequesting, @unchecked Sendable {
     pushResults = results
     stubPushHandler = nil
     pushAutoApply = false
+  }
+
+  func stubPrepare(_ response: MobileDTO.PreparedUpload) {
+    preparedUpload = response
+  }
+
+  func stubConfirm(_ response: MobileDTO.UploadConfirmation) {
+    uploadConfirmation = response
   }
 
   func request<T: Decodable & Sendable>(
@@ -211,6 +224,27 @@ final class FakeAPIClient: APIRequesting, @unchecked Sendable {
         throw APIError.invalidResponse
       }
       return try cast(MobileDTO.PushResponse(mutations: results), to: type)
+    }
+    if normalized.hasSuffix("uploads/prepare") {
+      guard authenticated else {
+        throw APIError.unauthorized(code: "missing_token", message: "Access token required")
+      }
+      prepareCallCount += 1
+      if let body {
+        let data = try JSONEncoder.mobile.encode(AnyEncodableBox(body))
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        lastPrepareKind = object?["kind"] as? String
+      }
+      guard let preparedUpload else { throw APIError.invalidResponse }
+      return try cast(preparedUpload, to: type)
+    }
+    if normalized.hasSuffix("uploads/confirm") {
+      guard authenticated else {
+        throw APIError.unauthorized(code: "missing_token", message: "Access token required")
+      }
+      confirmCallCount += 1
+      guard let uploadConfirmation else { throw APIError.invalidResponse }
+      return try cast(uploadConfirmation, to: type)
     }
     throw APIError.invalidResponse
   }

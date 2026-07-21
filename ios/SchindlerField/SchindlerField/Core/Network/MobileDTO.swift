@@ -138,6 +138,13 @@ enum MobileDTO {
     var requiredHeaders: [String: String]
     var expiresAt: String
   }
+
+  struct UploadConfirmation: Codable, Sendable {
+    var uploadId: String
+    var kind: String
+    var attachmentId: String?
+    var signatureId: String?
+  }
 }
 
 /// Heterogeneous JSON value for mutation payloads and task responses.

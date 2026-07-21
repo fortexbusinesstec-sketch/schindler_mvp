@@ -149,6 +149,54 @@ final class ExecutionStore {
     return mutation
   }
 
+  @discardableResult
+  func enqueueRegisterAttachment(
+    order: LocalWorkOrder,
+    attachmentId: String,
+    taskId: String?,
+    category: String?
+  ) throws -> LocalPendingMutation {
+    var payload: [String: JSONValue] = [
+      "attachment_id": .string(attachmentId),
+    ]
+    if let taskId {
+      payload["task_id"] = .string(taskId)
+    } else {
+      payload["task_id"] = .null
+    }
+    if let category {
+      payload["category"] = .string(category)
+    } else {
+      payload["category"] = .null
+    }
+    let mutation = try enqueue(order: order, type: "REGISTER_ATTACHMENT", payload: payload)
+    order.pendingCount = pendingCount(for: order)
+    try context.save()
+    return mutation
+  }
+
+  @discardableResult
+  func enqueueSaveSignature(
+    order: LocalWorkOrder,
+    uploadId: String,
+    signerName: String,
+    signerTitle: String?
+  ) throws -> LocalPendingMutation {
+    var payload: [String: JSONValue] = [
+      "upload_id": .string(uploadId),
+      "signer_name": .string(signerName),
+    ]
+    if let signerTitle {
+      payload["signer_title"] = .string(signerTitle)
+    } else {
+      payload["signer_title"] = .null
+    }
+    let mutation = try enqueue(order: order, type: "SAVE_SIGNATURE", payload: payload)
+    order.pendingCount = pendingCount(for: order)
+    try context.save()
+    return mutation
+  }
+
   private func enqueue(
     order: LocalWorkOrder,
     type: String,
