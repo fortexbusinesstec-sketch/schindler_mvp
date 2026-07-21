@@ -4,12 +4,13 @@
 
 ## Reanudación rápida
 
-- Rama activa: `codex/schindler-mobile-backend`
-- Worktree: `/Users/estebanmacbook/Document/Code/Vite/schindler_mvp/.worktrees/schindler-mobile-backend`
-- Objetivo actual: backend móvil seguro y offline-first para la futura app SwiftUI.
+- Rama activa: `main` (backend móvil ya fusionado localmente; 42 commits por delante de `origin/main` al momento del merge).
+- Objetivo actual: Plan 2 — app SwiftUI Schindler Field.
 - Especificación aprobada: `docs/superpowers/specs/2026-07-20-schindler-field-ios-design.md`
-- Plan en ejecución: `docs/superpowers/plans/2026-07-20-schindler-mobile-backend.md`
-- Estrategia: TDD, un subagente implementador y un revisor independiente por tarea.
+- Plan backend (completo): `docs/superpowers/plans/2026-07-20-schindler-mobile-backend.md`
+- Plan iOS (listo para ejecutar): `docs/superpowers/plans/2026-07-20-schindler-field-ios.md`
+- Skills iOS instaladas en `.agents/skills/`: swiftui-expert, swiftui-pro, swiftdata-pro, swift-testing-pro, xcode-project-setup, ios-networking, ios-accessibility.
+- Estrategia: TDD, subagent-driven-development o executing-plans por tarea.
 
 ## Decisiones aprobadas
 
@@ -58,7 +59,7 @@
 
 ## Próxima acción
 
-Ejecutar la verificación y revisión final de toda la rama. No migrar Turso hasta que el usuario confirme explícitamente que la URL es de desarrollo y existe un backup recuperable.
+Ejecutar el plan iOS `2026-07-20-schindler-field-ios.md` empezando por Task 0 (contrato `template_version` + justificación GPS). Antes de smoke tests contra Turso: confirmar entorno de desarrollo, backup y correr `npm run db:migrate:mobile` + `npm run db:hash-user-passwords`.
 
 ## Regla de actualización
 
