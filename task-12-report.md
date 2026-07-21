@@ -1,7 +1,9 @@
 # Task 12 Report — Aceptación, README iOS y cierre Plan 2
 
-**Commit:** `docs(ios): add Schindler Field README and acceptance checklist`  
+**Commit:** `ed38526` — `docs(ios): add Schindler Field README and acceptance checklist`  
 **Plan 2:** COMPLETE
+**HEAD:** `ed38526494ff250af38ad03276f33fbb7b365fa2`
+**Unit tests:** 40/40 passed
 
 ## Delivered
 
