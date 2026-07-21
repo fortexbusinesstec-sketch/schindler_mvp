@@ -64,6 +64,28 @@ final class OrdersRepository {
     try fetchOrCreateSyncState().cursor
   }
 
+  /// Clears all local OT/sync state so the next pull is a full baseline (`cursor = 0`).
+  /// Call on logout and whenever the authenticated technician changes.
+  func resetLocalStore() throws {
+    try deleteAll(LocalWorkOrder.self)
+    try deleteAll(LocalTask.self)
+    try deleteAll(LocalResponse.self)
+    try deleteAll(LocalMaterial.self)
+    try deleteAll(LocalAttachmentMeta.self)
+    try deleteAll(LocalPendingMutation.self)
+    try deleteAll(LocalUpload.self)
+    try deleteAll(LocalSyncState.self)
+    context.insert(LocalSyncState(id: "default", cursor: 0, lastSyncAt: nil, lastError: nil))
+    try context.save()
+  }
+
+  private func deleteAll<T: PersistentModel>(_ type: T.Type) throws {
+    let items = try context.fetch(FetchDescriptor<T>())
+    for item in items {
+      context.delete(item)
+    }
+  }
+
   // MARK: - Private
 
   private func upsert(workOrder dto: MobileDTO.WorkOrder) throws {

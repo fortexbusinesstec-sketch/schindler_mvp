@@ -78,8 +78,8 @@ struct CalendarView: View {
           .foregroundStyle(.secondary)
           .frame(maxWidth: .infinity)
       }
-      ForEach(days, id: \.self) { day in
-        if let day {
+      ForEach(days) { cell in
+        if let day = cell.date {
           let count = orderCount(on: day)
           Button {
             selectedDay = day
@@ -247,28 +247,28 @@ struct CalendarView: View {
     }
   }
 
-  private func daysInMonthGrid() -> [Date?] {
+  private func daysInMonthGrid() -> [MonthDayCell] {
     guard let monthInterval = calendar.dateInterval(of: .month, for: visibleMonth) else {
       return []
     }
 
-    var days: [Date?] = []
+    var dates: [Date?] = []
     // Align Monday-first: weekday 1=Sunday in Gregorian → shift
     let leadingBlanks = (calendar.component(.weekday, from: monthInterval.start) + 5) % 7
     for _ in 0..<leadingBlanks {
-      days.append(nil)
+      dates.append(nil)
     }
 
     var cursor = monthInterval.start
     while cursor < monthInterval.end {
-      days.append(calendar.startOfDay(for: cursor))
+      dates.append(calendar.startOfDay(for: cursor))
       guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
       cursor = next
     }
-    while days.count % 7 != 0 {
-      days.append(nil)
+    while dates.count % 7 != 0 {
+      dates.append(nil)
     }
-    return days
+    return dates.enumerated().map { MonthDayCell(id: $0.offset, date: $0.element) }
   }
 
   private func daysInSelectedWeek() -> [Date] {
@@ -313,4 +313,10 @@ struct CalendarView: View {
 private enum CalendarMode: Hashable {
   case month
   case week
+}
+
+/// Unique grid-slot identity so empty (`nil`) padding cells do not collide in `ForEach`.
+private struct MonthDayCell: Identifiable {
+  let id: Int
+  let date: Date?
 }

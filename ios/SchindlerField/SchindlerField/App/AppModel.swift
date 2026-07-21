@@ -20,6 +20,7 @@ final class AppModel {
   private var didBootstrapSessionPull = false
   private var isNetworkMonitorRunning = false
   private let networkMonitor = NetworkReconnectMonitor()
+  private static let lastTechnicianDefaultsKey = "schindler.field.lastTechnicianId"
 
   var session: AuthSession? { auth.currentSession }
 
@@ -85,14 +86,24 @@ final class AppModel {
   }
 
   func handleSessionChange() {
-    guard session != nil else {
+    guard let session else {
       networkMonitor.stop()
       isNetworkMonitorRunning = false
       didBootstrapSessionPull = false
       syncStatus = .idle
       pendingCount = 0
+      try? repository.resetLocalStore()
+      UserDefaults.standard.removeObject(forKey: Self.lastTechnicianDefaultsKey)
       return
     }
+
+    let lastTechnicianId = UserDefaults.standard.string(forKey: Self.lastTechnicianDefaultsKey)
+    if lastTechnicianId != session.technicianId {
+      try? repository.resetLocalStore()
+      UserDefaults.standard.set(session.technicianId, forKey: Self.lastTechnicianDefaultsKey)
+      didBootstrapSessionPull = false
+    }
+
     refreshPendingCount()
     startNetworkMonitorIfNeeded()
     guard !didBootstrapSessionPull else { return }
@@ -116,6 +127,8 @@ final class AppModel {
     } catch {
       // AuthService clears local session even on network failure.
     }
+    try? repository.resetLocalStore()
+    UserDefaults.standard.removeObject(forKey: Self.lastTechnicianDefaultsKey)
     didBootstrapSessionPull = false
     pendingCount = 0
     syncStatus = .idle
