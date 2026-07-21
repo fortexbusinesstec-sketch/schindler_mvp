@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import crypto from 'crypto'
+import { requireAdminRequest } from '@/lib/auth/guards'
 
-export async function GET() {
+export async function GET(request: Request) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const result = await db.execute({
       sql: 'SELECT id, name, model, sap_part_code, description, functionality, maintenance_criteria, risks, is_critical, estimated_cost, brand, is_active FROM components ORDER BY name ASC',
@@ -50,6 +53,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { name, model, sap_part_code, description, functionality, maintenance_criteria, risks, is_critical, estimated_cost, brand } = await request.json()
 

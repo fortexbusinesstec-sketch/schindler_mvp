@@ -5,8 +5,8 @@ import { Separator } from '@/components/ui/separator'
 import AdminLayout from '@/components/admin-layout'
 import { db } from '@/lib/db'
 import { cn } from '@/lib/utils'
-import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { readWebSession } from '@/lib/auth/web-session'
 
 interface OrderCounts {
   total: number
@@ -187,10 +187,9 @@ function getComponentStatusBadge(status: string) {
 }
 
 export default async function DashboardPage() {
-  const cookieStore = await cookies();
-  const userRole = cookieStore.get('user_role')?.value;
+  const session = await readWebSession();
 
-  if (userRole === 'TECHNICIAN') {
+  if (session?.role === 'TECHNICIAN') {
     redirect('/tecnico');
   }
 

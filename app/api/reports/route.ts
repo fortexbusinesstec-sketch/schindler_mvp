@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import db from '@/lib/db';
+import { requireAdminRequest } from '@/lib/auth/guards';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const access = await requireAdminRequest(request);
+  if (!access.ok) return access.response;
   try {
     const result = await db.execute({
       sql: 'SELECT id, work_order_id, title, created_at FROM reports ORDER BY created_at DESC',
@@ -23,6 +26,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const access = await requireAdminRequest(request);
+  if (!access.ok) return access.response;
   try {
     const { work_order_id, title, notes } = await request.json();
 

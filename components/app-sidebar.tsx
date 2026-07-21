@@ -28,6 +28,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
+import { logoutAction } from "@/app/login/actions"
 
 export function AppSidebar() {
   const router = useRouter()
@@ -35,6 +36,11 @@ export function AppSidebar() {
 
   const navigate = (path: string) => {
     router.push(path)
+  }
+
+  const logout = async () => {
+    await logoutAction()
+    router.push('/login')
   }
 
   return (
@@ -165,9 +171,7 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              onClick={() => {
-                window.location.href = "/login"
-              }}
+              onClick={logout}
               tooltip="Cerrar Sesión"
             >
               <LogOut />

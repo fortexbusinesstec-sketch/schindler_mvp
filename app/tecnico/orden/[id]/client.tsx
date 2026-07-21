@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
+import { logoutAction } from '@/app/login/actions';
 
 interface Order {
   id: string;
@@ -253,7 +254,7 @@ export function OrderDetailClient({ order, attachments: initialAttachments, tech
   };
 
   const handleLogout = async () => {
-    await fetch('/api/clear-cookies', { method: 'POST' });
+    await logoutAction();
     router.push('/login');
   };
 

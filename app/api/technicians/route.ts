@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import db from '@/lib/db';
+import { requireAdminRequest } from '@/lib/auth/guards';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const access = await requireAdminRequest(request);
+  if (!access.ok) return access.response;
   try {
     const result = await db.execute({
       sql: `

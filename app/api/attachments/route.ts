@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import db from '@/lib/db';
-import { isSameOriginHeaders, requireTechnicianOrAdminForOrder } from '@/lib/auth/guards';
+import { requireTechnicianOrAdminForOrder, requireWebSessionRequest } from '@/lib/auth/guards';
 import { uploadFile, deleteFile, generateFileKey, getFileKeyFromUrl } from '@/lib/r2';
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
 export async function GET(request: Request) {
   try {
@@ -43,8 +45,11 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!isSameOriginHeaders(request.headers)) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  const session = await requireWebSessionRequest(request);
+  if (!session.ok) return session.response;
+  const contentLength = Number(request.headers.get('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > MAX_ATTACHMENT_BYTES) {
+    return NextResponse.json({ error: 'Attachment is too large' }, { status: 413 });
   }
   try {
     const formData = await request.formData();
@@ -56,8 +61,11 @@ export async function POST(request: Request) {
     if (!work_order_id || !file) {
       return NextResponse.json({ error: 'work_order_id and file are required' }, { status: 400 });
     }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      return NextResponse.json({ error: 'Attachment is too large' }, { status: 413 });
+    }
 
-    const access = await requireTechnicianOrAdminForOrder(request, work_order_id);
+    const access = await requireTechnicianOrAdminForOrder(request, work_order_id, session.user);
     if (!access.ok) return access.response;
 
     const bytes = await file.arrayBuffer();
@@ -90,9 +98,8 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  if (!isSameOriginHeaders(request.headers)) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  }
+  const session = await requireWebSessionRequest(request);
+  if (!session.ok) return session.response;
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
@@ -110,7 +117,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'Attachment not found' }, { status: 404 });
     }
 
-    const access = await requireTechnicianOrAdminForOrder(request, result.rows[0].work_order_id);
+    const access = await requireTechnicianOrAdminForOrder(request, result.rows[0].work_order_id, session.user);
     if (!access.ok) return access.response;
 
     if (result.rows.length > 0) {

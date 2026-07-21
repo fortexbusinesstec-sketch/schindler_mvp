@@ -85,6 +85,21 @@ describe('web sessions', () => {
     })
   })
 
+  it('rejects a session that is revoked between validation and its conditional touch', async () => {
+    mocks.get.mockReturnValue({ value: 'opaque-token' })
+    mocks.execute
+      .mockResolvedValueOnce({ rows: [{
+        session_id: 'session-1',
+        user_id: 'tech-1',
+        full_name: 'Technician',
+        email: 'tech@example.com',
+        role: 'TECHNICIAN',
+      }] })
+      .mockResolvedValueOnce({ rowsAffected: 0 })
+
+    await expect(readWebSession()).resolves.toBeNull()
+  })
+
   it('revokes the current persisted session before deleting its cookie', async () => {
     mocks.get.mockReturnValue({ value: 'opaque-token' })
     mocks.execute.mockResolvedValue({ rowsAffected: 1 })

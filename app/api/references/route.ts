@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import crypto from 'crypto'
+import { requireAdminRequest } from '@/lib/auth/guards'
 
 const ALLOWED_TABLES = [
   'type_equipment',
@@ -17,6 +18,8 @@ function validateTable(table: string | null): table is TableName {
 }
 
 export async function GET(request: Request) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { searchParams } = new URL(request.url)
     const table = searchParams.get('table')
@@ -44,6 +47,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { searchParams } = new URL(request.url)
     const table = searchParams.get('table')
@@ -85,6 +90,8 @@ export async function POST(request: Request) {
 }
 
 export async function PUT(request: Request) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { searchParams } = new URL(request.url)
     const table = searchParams.get('table')
@@ -123,6 +130,8 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { searchParams } = new URL(request.url)
     const table = searchParams.get('table')

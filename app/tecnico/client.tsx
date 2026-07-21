@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { logoutAction } from '@/app/login/actions';
 
 interface Order {
   id: string;
@@ -76,7 +77,7 @@ export function TechnicianOrdersClient({ orders, technicianName }: TechnicianOrd
   };
 
   const handleLogout = async () => {
-    await fetch('/api/clear-cookies', { method: 'POST' });
+    await logoutAction();
     router.push('/login');
   };
 

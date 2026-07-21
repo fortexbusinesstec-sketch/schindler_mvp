@@ -33,6 +33,7 @@ describe('login action', () => {
         email: 'admin@example.com',
         role: 'ADMIN',
         password: await hashPassword('admin123'),
+        is_active: 1,
       }],
     })
     const formData = new FormData()
@@ -61,6 +62,7 @@ describe('login action', () => {
         email: 'admin@example.com',
         role: 'ADMIN',
         password: 'admin123',
+        is_active: 1,
       }],
     })
     const formData = new FormData()

@@ -1,6 +1,6 @@
-import { cookies } from 'next/headers';
 import { redirect, notFound } from 'next/navigation';
 import db from '@/lib/db';
+import { readWebSession } from '@/lib/auth/web-session';
 import { OrderDetailClient } from './client';
 
 interface Order {
@@ -145,22 +145,19 @@ async function getAttachments(orderId: string): Promise<Attachment[]> {
 }
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const cookieStore = await cookies();
-  const userId = cookieStore.get('user_id')?.value;
-  const userRole = cookieStore.get('user_role')?.value;
-  const userName = cookieStore.get('user_name')?.value;
+  const session = await readWebSession();
 
-  if (!userId || userRole !== 'TECHNICIAN') {
+  if (!session || session.role !== 'TECHNICIAN') {
     redirect('/login');
   }
 
   const { id } = await params;
-  const order = await getOrderDetails(id, userId);
-  const attachments = await getAttachments(id);
+  const order = await getOrderDetails(id, session.id);
 
   if (!order) {
     notFound();
   }
 
-  return <OrderDetailClient order={order} attachments={attachments} technicianName={userName || 'Técnico'} />;
+  const attachments = await getAttachments(id);
+  return <OrderDetailClient order={order} attachments={attachments} technicianName={session.fullName} />;
 }

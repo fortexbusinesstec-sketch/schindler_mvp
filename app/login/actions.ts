@@ -6,7 +6,13 @@ import { isSameOriginHeaders } from '@/lib/auth/guards'
 import { isPasswordHash, verifyPassword } from '@/lib/mobile/security/passwords'
 import { cookies, headers } from 'next/headers'
 
+const DUMMY_PASSWORD_HASH = 'scrypt$16384$8$1$k269TlqDldhrBRFJm2A9-g$rEKuc_nlyzN72ybjaRREHhhBv8594EHEtS7k0ywhdJc'
+
 export async function loginAction(formData: FormData) {
+  if (!isSameOriginHeaders(await headers())) {
+    return { success: false, message: 'Solicitud no autorizada' }
+  }
+
   const email = formData.get('email') as string
   const password = formData.get('password') as string
 
@@ -19,20 +25,17 @@ export async function loginAction(formData: FormData) {
 
   try {
     const result = await db.execute({
-      sql: 'SELECT id, full_name, email, role, password FROM users WHERE email = ? AND is_active = 1',
+      sql: 'SELECT id, full_name, email, role, password, is_active FROM users WHERE email = ? LIMIT 1',
       args: [email]
     })
 
-    if (result.rows.length === 0) {
-      return {
-        success: false,
-        message: 'Credenciales incorrectas'
-      }
-    }
+    const user = result.rows[0] as Record<string, unknown> | undefined
+    const passwordHash = user && isActive(user.is_active) && isPasswordHash(user.password)
+      ? user.password
+      : DUMMY_PASSWORD_HASH
+    const validPassword = await verifyPassword(password, passwordHash)
 
-    const user = result.rows[0] as Record<string, unknown>
-
-    if (!isPasswordHash(user.password) || !(await verifyPassword(password, user.password))) {
+    if (!user || !isActive(user.is_active) || !isPasswordHash(user.password) || !validPassword) {
       return {
         success: false,
         message: 'Credenciales incorrectas'
@@ -62,6 +65,10 @@ export async function loginAction(formData: FormData) {
       message: 'Error al iniciar sesión. Intente nuevamente.'
     }
   }
+}
+
+function isActive(value: unknown): boolean {
+  return value === 1 || value === '1' || value === true
 }
 
 export async function logoutAction() {

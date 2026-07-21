@@ -66,7 +66,7 @@ export async function readWebSessionByToken(token: string | undefined): Promise<
   const session = toWebSessionUser(row)
   if (!session) return null
 
-  await db.execute({
+  const touch = await db.execute({
     sql: `UPDATE web_sessions
           SET last_used_at = ?
           WHERE id = ?
@@ -74,7 +74,7 @@ export async function readWebSessionByToken(token: string | undefined): Promise<
             AND expires_at > ?`,
     args: [now, String(row.session_id), now],
   })
-  return session
+  return touch.rowsAffected === 1 ? session : null
 }
 
 export async function revokeWebSession(): Promise<void> {

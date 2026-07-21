@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { requireAdminRequest } from '@/lib/auth/guards'
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { id } = await params
 
@@ -77,6 +80,8 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { id } = await params
     const {

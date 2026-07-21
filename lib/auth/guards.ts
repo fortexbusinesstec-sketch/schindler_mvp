@@ -8,17 +8,21 @@ export type RequestGuard =
   | { ok: false; response: NextResponse }
 
 export async function requireAdminRequest(request: Request): Promise<RequestGuard> {
-  const session = await requireSessionRequest(request)
+  const session = await requireWebSessionRequest(request)
   if (!session.ok) return session
-  if (!isSameOriginRequest(request)) return forbidden()
   if (session.user.role !== 'ADMIN') return forbidden()
   return session
 }
 
-export async function requireTechnicianOrAdminForOrder(request: Request, orderId: string): Promise<RequestGuard> {
-  const session = await requireSessionRequest(request)
+export async function requireTechnicianOrAdminForOrder(
+  request: Request,
+  orderId: string,
+  knownSession?: WebSessionUser,
+): Promise<RequestGuard> {
+  const session: RequestGuard = knownSession
+    ? { ok: true, user: knownSession }
+    : await requireWebSessionRequest(request)
   if (!session.ok) return session
-  if (!isSameOriginRequest(request)) return forbidden()
   if (session.user.role === 'ADMIN') return session
   if (session.user.role !== 'TECHNICIAN') return forbidden()
 
@@ -40,6 +44,14 @@ export async function requireMaintenanceRequest(request: Request): Promise<Reque
   return requireAdminRequest(request)
 }
 
+export async function requireWebSessionRequest(request: Request): Promise<RequestGuard> {
+  const token = cookieValue(request.headers.get('cookie'), WEB_SESSION_COOKIE)
+  const user = await readWebSessionByToken(token)
+  if (!user) return { ok: false, response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
+  if (!isSameOriginRequest(request)) return forbidden()
+  return { ok: true, user }
+}
+
 export function isSameOriginHeaders(headerStore: Headers): boolean {
   const origin = headerStore.get('origin')
   const expectedHost = (headerStore.get('x-forwarded-host') ?? headerStore.get('host'))?.split(',')[0]?.trim()
@@ -54,13 +66,6 @@ export function isSameOriginHeaders(headerStore: Headers): boolean {
 function isSameOriginRequest(request: Request): boolean {
   if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS') return true
   return isSameOriginHeaders(request.headers)
-}
-
-async function requireSessionRequest(request: Request): Promise<RequestGuard> {
-  const token = cookieValue(request.headers.get('cookie'), WEB_SESSION_COOKIE)
-  const user = await readWebSessionByToken(token)
-  if (!user) return { ok: false, response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
-  return { ok: true, user }
 }
 
 function cookieValue(header: string | null, name: string): string | undefined {

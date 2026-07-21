@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Mail, Lock, Loader2, Eye, EyeOff, ShieldCheck, ArrowRight, RefreshCw } from "lucide-react";
+import { Mail, Lock, Loader2, Eye, EyeOff, ShieldCheck, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,22 +13,9 @@ import { motion, AnimatePresence } from "framer-motion";
 export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [clearingCookies, setClearingCookies] = useState(false);
   const router = useRouter();
 
   const routerRef = router;
-
-  async function clearCookies() {
-    setClearingCookies(true);
-    try {
-      await fetch('/api/clear-cookies');
-      toast.success('Cookies limpiadas. Intenta iniciar sesión nuevamente.');
-    } catch (error) {
-      toast.error('Error al limpiar cookies');
-    } finally {
-      setClearingCookies(false);
-    }
-  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -198,33 +185,6 @@ export default function LoginPage() {
                 </motion.div>
               </form>
 
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 0.5 }}
-                className="mt-4 text-center"
-              >
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={clearCookies}
-                  disabled={clearingCookies}
-                  className="text-xs text-slate-500 hover:text-slate-700"
-                >
-                  {clearingCookies ? (
-                    <>
-                      <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-                      Limpiando...
-                    </>
-                  ) : (
-                    <>
-                      <RefreshCw className="h-3 w-3 mr-1" />
-                      Limpiar sesión anterior
-                    </>
-                  )}
-                </Button>
-              </motion.div>
             </div>
           </CardContent>
         </Card>

@@ -36,6 +36,7 @@ describe('administrative guards', () => {
     mocks.execute.mockResolvedValueOnce({ rows: [{
       session_id: 'session-1', user_id: 'tech-1', full_name: 'Tech', email: 'tech@example.com', role: 'TECHNICIAN',
     }] })
+    mocks.execute.mockResolvedValueOnce({ rowsAffected: 1 })
 
     const result = await requireAdminRequest(request('POST'))
 
@@ -74,6 +75,7 @@ describe('administrative guards', () => {
     mocks.execute.mockResolvedValueOnce({ rows: [{
       session_id: 'session-1', user_id: 'admin-1', full_name: 'Admin', email: 'admin@example.com', role: 'ADMIN',
     }] })
+    mocks.execute.mockResolvedValueOnce({ rowsAffected: 1 })
 
     const result = await requireAdminRequest(request('POST', 'schindler_session=opaque-token', {
       origin: 'https://attacker.test',

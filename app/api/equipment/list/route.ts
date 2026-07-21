@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { requireAdminRequest } from '@/lib/auth/guards'
 
 export async function GET(request: Request) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { searchParams } = new URL(request.url)
     const clientId = searchParams.get('client_id')

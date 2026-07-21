@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { requireAdminRequest } from '@/lib/auth/guards'
 
 export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { id } = await params
     const { name, model, sap_part_code, description, functionality, maintenance_criteria, risks, is_critical, estimated_cost, brand, is_active } = await request.json()
@@ -54,9 +57,11 @@ export async function PUT(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { id } = await params
 

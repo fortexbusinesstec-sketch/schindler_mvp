@@ -1,6 +1,6 @@
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import db from '@/lib/db';
+import { readWebSession } from '@/lib/auth/web-session';
 import { TechnicianOrdersClient } from './client';
 
 interface Order {
@@ -61,16 +61,13 @@ async function getTechnicianOrders(technicianId: string): Promise<Order[]> {
 }
 
 export default async function TecnicoPage() {
-  const cookieStore = await cookies();
-  const userId = cookieStore.get('user_id')?.value;
-  const userRole = cookieStore.get('user_role')?.value;
-  const userName = cookieStore.get('user_name')?.value;
+  const session = await readWebSession();
 
-  if (!userId || userRole !== 'TECHNICIAN') {
+  if (!session || session.role !== 'TECHNICIAN') {
     redirect('/login');
   }
 
-  const orders = await getTechnicianOrders(userId);
+  const orders = await getTechnicianOrders(session.id);
 
-  return <TechnicianOrdersClient orders={orders} technicianName={userName || 'Técnico'} />;
+  return <TechnicianOrdersClient orders={orders} technicianName={session.fullName} />;
 }

@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import crypto from 'crypto'
+import { requireAdminRequest } from '@/lib/auth/guards'
 
 export async function POST(request: Request) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { equipment_id, component_id, installation_date, current_status, remaining_life_months, last_inspection_date } = await request.json()
 
@@ -42,6 +45,8 @@ export async function POST(request: Request) {
 }
 
 export async function PUT(request: Request) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { id, installation_date, current_status, remaining_life_months, last_inspection_date } = await request.json()
 
@@ -80,6 +85,8 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const access = await requireAdminRequest(request)
+  if (!access.ok) return access.response
   try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
