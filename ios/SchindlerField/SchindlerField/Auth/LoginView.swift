@@ -12,94 +12,129 @@ struct LoginView: View {
 
   var body: some View {
     NavigationStack {
-      VStack(spacing: 24) {
-        Text("Schindler Field")
-          .font(.largeTitle.weight(.bold))
-          .foregroundStyle(SchindlerTheme.brandRed)
-          .frame(maxWidth: .infinity, alignment: .leading)
+      ScrollView {
+        VStack(spacing: 28) {
+          brandHeader
+          credentialsCard
+          if let errorMessage {
+            Text(errorMessage)
+              .font(.footnote)
+              .foregroundStyle(SchindlerTheme.brandRed)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .accessibilityIdentifier("loginError")
+          }
 
-        VStack(alignment: .leading, spacing: 12) {
-          TextField("Correo", text: $email)
-            .textContentType(.username)
-            .keyboardType(.emailAddress)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .padding()
-            .background(SchindlerTheme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .accessibilityLabel("Correo")
+          #if DEBUG
+          Text("API: \(AppConfig.current.apiBaseURL.absoluteString)")
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          #endif
 
-          HStack(spacing: 8) {
+          Button {
+            Task { await submit() }
+          } label: {
             Group {
-              if isPasswordVisible {
-                TextField("Contraseña", text: $password)
-                  .textContentType(.password)
-                  .textInputAutocapitalization(.never)
-                  .autocorrectionDisabled()
+              if isSubmitting {
+                ProgressView()
+                  .tint(.white)
               } else {
-                SecureField("Contraseña", text: $password)
-                  .textContentType(.password)
+                Text("Iniciar sesión")
+                  .font(.body.weight(.semibold))
               }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Button {
-              isPasswordVisible.toggle()
-            } label: {
-              Image(systemName: isPasswordVisible ? "eye.slash.fill" : "eye.fill")
-                .foregroundStyle(.secondary)
-                .frame(width: SchindlerTheme.minTap, height: SchindlerTheme.minTap)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isPasswordVisible ? "Ocultar contraseña" : "Mostrar contraseña")
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: SchindlerTheme.minTap)
           }
-          .padding(.leading)
-          .padding(.trailing, 4)
-          .background(SchindlerTheme.card)
-          .clipShape(RoundedRectangle(cornerRadius: 10))
+          .buttonStyle(.borderedProminent)
+          .controlSize(.large)
+          .tint(SchindlerTheme.brandRed)
+          .disabled(isSubmitting || email.isEmpty || password.isEmpty)
         }
-
-        if let errorMessage {
-          Text(errorMessage)
-            .font(.footnote)
-            .foregroundStyle(.red)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("loginError")
-        }
-
-        #if DEBUG
-        Text("API: \(AppConfig.current.apiBaseURL.absoluteString)")
-          .font(.caption2)
-          .foregroundStyle(.secondary)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        #endif
-
-        Button {
-          Task { await submit() }
-        } label: {
-          Group {
-            if isSubmitting {
-              ProgressView()
-                .tint(.white)
-            } else {
-              Text("Iniciar sesión")
-                .fontWeight(.semibold)
-            }
-          }
-          .frame(maxWidth: .infinity)
-          .frame(minHeight: SchindlerTheme.minTap)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(SchindlerTheme.brandRed)
-        .disabled(isSubmitting || email.isEmpty || password.isEmpty)
-
-        Spacer()
+        .padding(.horizontal, 24)
+        .padding(.top, 48)
+        .padding(.bottom, 32)
       }
-      .padding(24)
-      .background(SchindlerTheme.canvas.ignoresSafeArea())
+      .schindlerScreenBackground()
       .navigationBarHidden(true)
     }
+  }
+
+  private var brandHeader: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      ZStack {
+        Circle()
+          .fill(SchindlerTheme.brandRed.opacity(0.12))
+          .frame(width: 64, height: 64)
+        Image(systemName: "building.2.fill")
+          .font(.system(size: 26, weight: .semibold))
+          .foregroundStyle(SchindlerTheme.brandRed)
+          .symbolRenderingMode(.hierarchical)
+      }
+      .accessibilityHidden(true)
+
+      Text("Schindler Field")
+        .font(.largeTitle.weight(.bold))
+        .foregroundStyle(SchindlerTheme.brandRed)
+
+      Text("Órdenes de trabajo en campo")
+        .font(.subheadline)
+        .foregroundStyle(SchindlerTheme.secondaryLabel)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private var credentialsCard: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 12) {
+        Image(systemName: "envelope.fill")
+          .foregroundStyle(SchindlerTheme.secondaryLabel)
+          .frame(width: 22)
+        TextField("Correo", text: $email)
+          .textContentType(.username)
+          .keyboardType(.emailAddress)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .accessibilityLabel("Correo")
+      }
+      .frame(minHeight: SchindlerTheme.minTap)
+      .padding(.horizontal, 16)
+
+      Divider()
+        .padding(.leading, 50)
+
+      HStack(spacing: 12) {
+        Image(systemName: "lock.fill")
+          .foregroundStyle(SchindlerTheme.secondaryLabel)
+          .frame(width: 22)
+        Group {
+          if isPasswordVisible {
+            TextField("Contraseña", text: $password)
+              .textContentType(.password)
+              .textInputAutocapitalization(.never)
+              .autocorrectionDisabled()
+          } else {
+            SecureField("Contraseña", text: $password)
+              .textContentType(.password)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+
+        Button {
+          isPasswordVisible.toggle()
+        } label: {
+          Image(systemName: isPasswordVisible ? "eye.slash.fill" : "eye.fill")
+            .foregroundStyle(SchindlerTheme.secondaryLabel)
+            .frame(width: SchindlerTheme.minTap, height: SchindlerTheme.minTap)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isPasswordVisible ? "Ocultar contraseña" : "Mostrar contraseña")
+      }
+      .padding(.leading, 16)
+      .padding(.trailing, 4)
+    }
+    .schindlerCard(cornerRadius: SchindlerTheme.radiusM)
   }
 
   @MainActor

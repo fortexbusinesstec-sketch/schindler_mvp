@@ -51,44 +51,52 @@ struct WorkOrderDetailView: View {
       }
 
       if isStarted {
-        Section {
-          if sortedTasks.isEmpty {
+        if sortedTasks.isEmpty {
+          Section("Tareas") {
             Text("Sin tareas en esta OT.")
               .foregroundStyle(.secondary)
-          } else {
-            ForEach(Array(sortedTasks.enumerated()), id: \.element.id) { index, task in
-              TaskFormView(
-                order: order,
-                task: task,
-                stepNumber: index + 1,
-                isReadOnly: isReadOnly,
-                executionStore: appModel.executionStore,
-                uploadPipeline: appModel.uploadPipeline,
-                onChanged: { appModel.refreshPendingCount() }
-              )
-              .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-              .listRowBackground(Color.clear)
-              .listRowSeparator(.hidden)
-            }
           }
-        } header: {
-          HStack {
+        } else {
+          Section {
+            HStack {
+              Text("Progreso")
+              Spacer()
+              Text("\(answeredTaskCount)/\(sortedTasks.count)")
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            }
+            .accessibilityLabel("\(answeredTaskCount) de \(sortedTasks.count) tareas respondidas")
+          } header: {
             Text("Tareas")
-            Spacer()
-            Text("\(answeredTaskCount)/\(sortedTasks.count)")
-              .font(.subheadline.weight(.semibold))
-              .foregroundStyle(SchindlerTheme.secondaryLabel)
-              .accessibilityLabel("\(answeredTaskCount) de \(sortedTasks.count) tareas respondidas")
+              .textCase(nil)
+          }
+
+          ForEach(Array(sortedTasks.enumerated()), id: \.element.id) { index, task in
+            TaskFormView(
+              order: order,
+              task: task,
+              stepNumber: index + 1,
+              isReadOnly: isReadOnly,
+              executionStore: appModel.executionStore,
+              uploadPipeline: appModel.uploadPipeline,
+              onChanged: { appModel.refreshPendingCount() }
+            )
           }
         }
 
-        Section("Repuestos") {
+        Section {
           MaterialsEditor(
             order: order,
             isReadOnly: isReadOnly,
             executionStore: appModel.executionStore,
             onChanged: { appModel.refreshPendingCount() }
           )
+        } header: {
+          Text("Anotaciones de repuestos")
+            .textCase(nil)
+        } footer: {
+          Text("Solo anota lo usado en campo. Detalle SAP lo completa oficina si hace falta.")
+            .textCase(nil)
         }
 
         if !isReadOnly || signatureSaved || hasExistingSignature {
@@ -136,22 +144,65 @@ struct WorkOrderDetailView: View {
   }
 
   private var headerSection: some View {
-    Section("Detalle") {
-      LabeledContent("Estado", value: statusDisplay)
-      LabeledContent("Visita", value: OrderPresentation.formattedVisit(order.visitDateTime))
-      LabeledContent("Cliente", value: OrderPresentation.clientName(from: order))
-      LabeledContent("Dirección", value: OrderPresentation.address(from: order))
-      LabeledContent("Equipo", value: OrderPresentation.equipmentCode(from: order))
+    Section {
+      LabeledContent {
+        Text(statusDisplay)
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(SchindlerTheme.statusColor(for: order.status))
+      } label: {
+        Label("Estado", systemImage: "circle.fill")
+      }
+      LabeledContent {
+        Text(OrderPresentation.formattedVisit(order.visitDateTime))
+      } label: {
+        Label("Visita", systemImage: "calendar")
+      }
+      LabeledContent {
+        Text(OrderPresentation.clientName(from: order))
+      } label: {
+        Label("Cliente", systemImage: "building.2")
+      }
+      LabeledContent {
+        Text(OrderPresentation.address(from: order))
+      } label: {
+        Label("Dirección", systemImage: "mappin.and.ellipse")
+      }
+      LabeledContent {
+        Text(OrderPresentation.equipmentCode(from: order))
+      } label: {
+        Label("Equipo", systemImage: "gearshape.2")
+      }
       if let component = OrderPresentation.componentName(from: order) {
-        LabeledContent("Componente", value: component)
+        LabeledContent {
+          Text(component)
+        } label: {
+          Label("Componente", systemImage: "cube")
+        }
       }
       if let sap = OrderPresentation.componentSAP(from: order) {
-        LabeledContent("SAP", value: sap)
+        LabeledContent {
+          Text(sap)
+        } label: {
+          Label("SAP", systemImage: "number")
+        }
       }
-      LabeledContent("Tipo", value: order.workOrderType)
+      LabeledContent {
+        Text(order.workOrderType)
+      } label: {
+        Label("Tipo", systemImage: "wrench.and.screwdriver")
+      }
       if order.pendingCount > 0 {
-        LabeledContent("Pendientes", value: "\(order.pendingCount)")
+        LabeledContent {
+          Text("\(order.pendingCount)")
+            .foregroundStyle(SchindlerTheme.brandRed)
+            .fontWeight(.semibold)
+        } label: {
+          Label("Pendientes", systemImage: "arrow.up.circle")
+        }
       }
+    } header: {
+      Text("Detalle")
+        .textCase(nil)
     }
   }
 
@@ -161,7 +212,7 @@ struct WorkOrderDetailView: View {
         Task { await startOrder() }
       } label: {
         HStack {
-          Text("Iniciar OT")
+          Label("Iniciar OT", systemImage: "play.circle.fill")
             .fontWeight(.semibold)
           Spacer()
           if isStarting {
@@ -223,7 +274,7 @@ struct WorkOrderDetailView: View {
   private var summarySection: some View {
     Section("Resumen") {
       LabeledContent("Tareas", value: "\(answeredTaskCount)/\(sortedTasks.count)")
-      LabeledContent("Repuestos", value: "\(order.materials.count)")
+      LabeledContent("Anotaciones", value: "\(order.materials.count)")
       LabeledContent(
         "Firma",
         value: (signatureSaved || hasExistingSignature) ? "Sí" : "Pendiente"
@@ -240,7 +291,7 @@ struct WorkOrderDetailView: View {
         Task { await finalizeOrder() }
       } label: {
         HStack {
-          Text("Finalizar OT")
+          Label("Finalizar OT", systemImage: "checkmark.circle.fill")
             .fontWeight(.semibold)
           Spacer()
           if isFinalizing {

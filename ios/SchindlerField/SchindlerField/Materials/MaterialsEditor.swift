@@ -1,81 +1,55 @@
 import SwiftData
 import SwiftUI
 
+/// Field-tech friendly materials notes: one short annotation, not a warehouse form.
 struct MaterialsEditor: View {
   @Bindable var order: LocalWorkOrder
   let isReadOnly: Bool
   let executionStore: ExecutionStore
   var onChanged: () -> Void = {}
 
-  @State private var descriptionText = ""
-  @State private var quantityText = ""
-  @State private var sapPartCode = ""
-  @State private var actionType = ""
-  @State private var observation = ""
-  @State private var unit = ""
+  @State private var noteText = ""
   @State private var message: String?
   @State private var isSaving = false
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
+    Group {
       if order.materials.isEmpty {
-        Text("Sin repuestos registrados.")
-          .font(.subheadline)
+        Text(isReadOnly ? "Sin anotaciones." : "Nada anotado aún.")
           .foregroundStyle(.secondary)
       } else {
         ForEach(order.materials, id: \.id) { material in
-          VStack(alignment: .leading, spacing: 4) {
+          VStack(alignment: .leading, spacing: 2) {
             Text(material.materialDescription)
-              .font(.body.weight(.medium))
-            Text(quantityLine(material))
-              .font(.caption)
-              .foregroundStyle(.secondary)
-            if let obs = material.observation, !obs.isEmpty {
-              Text(obs)
+              .font(.body)
+            if material.quantity != 1 || !(material.unit?.isEmpty ?? true) {
+              Text(quantityLine(material))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
           }
-          .padding(.vertical, 2)
           .accessibilityElement(children: .combine)
         }
       }
 
       if !isReadOnly {
-        Divider()
-
-        TextField("Descripción", text: $descriptionText)
-          .frame(minHeight: SchindlerTheme.minTap)
-
-        TextField("Cantidad", text: $quantityText)
-          .keyboardType(.decimalPad)
-          .frame(minHeight: SchindlerTheme.minTap)
-
-        TextField("Unidad (opcional)", text: $unit)
-          .frame(minHeight: SchindlerTheme.minTap)
-
-        TextField("Código SAP (opcional)", text: $sapPartCode)
-          .textInputAutocapitalization(.characters)
-          .frame(minHeight: SchindlerTheme.minTap)
-
-        TextField("Acción (opcional)", text: $actionType)
-          .frame(minHeight: SchindlerTheme.minTap)
-
-        TextField("Observación (opcional)", text: $observation, axis: .vertical)
-          .lineLimit(2...4)
-          .frame(minHeight: SchindlerTheme.minTap)
+        TextField("Ej. Cable 3m, tornillos M8…", text: $noteText, axis: .vertical)
+          .lineLimit(1...3)
+          .disabled(isSaving)
+          .onSubmit { Task { await addNote() } }
+          .submitLabel(.done)
 
         Button {
-          Task { await addMaterial() }
+          Task { await addNote() }
         } label: {
           HStack {
-            Text("Agregar repuesto")
-              .fontWeight(.semibold)
+            Label("Agregar anotación", systemImage: "plus.circle.fill")
             if isSaving {
+              Spacer()
               ProgressView()
             }
           }
-          .frame(maxWidth: .infinity, minHeight: SchindlerTheme.minTap, alignment: .leading)
+          .frame(minHeight: SchindlerTheme.minTap)
         }
         .tint(SchindlerTheme.brandRed)
         .disabled(isSaving || !canAdd)
@@ -83,31 +57,22 @@ struct MaterialsEditor: View {
         if let message {
           Text(message)
             .font(.footnote)
-            .foregroundStyle(message.contains("No se pudo") || message.contains("mayor") ? .red : .secondary)
+            .foregroundStyle(message.contains("No se pudo") ? .red : .secondary)
         }
       }
     }
-    .padding(.vertical, 4)
   }
 
   private var canAdd: Bool {
-    let desc = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
-    let qty = Double(quantityText.replacingOccurrences(of: ",", with: "."))
-    return !desc.isEmpty && qty != nil && (qty ?? 0) > 0
+    !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
   private func quantityLine(_ material: LocalMaterial) -> String {
-    var parts = ["Cantidad: \(formatQuantity(material.quantity))"]
+    var parts = ["Cant. \(formatQuantity(material.quantity))"]
     if let unit = material.unit, !unit.isEmpty {
       parts.append(unit)
     }
-    if let sap = material.sapPartCode, !sap.isEmpty {
-      parts.append("SAP \(sap)")
-    }
-    if let action = material.actionType, !action.isEmpty {
-      parts.append(action)
-    }
-    return parts.joined(separator: " · ")
+    return parts.joined(separator: " ")
   }
 
   private func formatQuantity(_ value: Double) -> String {
@@ -118,46 +83,31 @@ struct MaterialsEditor: View {
   }
 
   @MainActor
-  private func addMaterial() async {
+  private func addNote() async {
     message = nil
+    let note = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !note.isEmpty else { return }
+
     isSaving = true
     defer { isSaving = false }
 
-    let desc = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
-    let normalizedQty = quantityText.replacingOccurrences(of: ",", with: ".")
-    guard let quantity = Double(normalizedQty), quantity > 0 else {
-      message = "La cantidad debe ser mayor que cero."
-      return
-    }
-
-    let sap = sapPartCode.trimmingCharacters(in: .whitespacesAndNewlines)
-    let action = actionType.trimmingCharacters(in: .whitespacesAndNewlines)
-    let obs = observation.trimmingCharacters(in: .whitespacesAndNewlines)
-    let unitValue = unit.trimmingCharacters(in: .whitespacesAndNewlines)
-
     do {
+      // Quantity 1 satisfies API validation; technicians only capture a free-text note.
       try executionStore.enqueueMaterial(
         order: order,
         componentId: nil,
-        sapPartCode: sap.isEmpty ? nil : sap,
-        actionType: action.isEmpty ? nil : action,
-        description: desc,
-        quantity: quantity,
-        unit: unitValue.isEmpty ? nil : unitValue,
-        observation: obs.isEmpty ? nil : obs
+        sapPartCode: nil,
+        actionType: nil,
+        description: note,
+        quantity: 1,
+        unit: nil,
+        observation: nil
       )
-      descriptionText = ""
-      quantityText = ""
-      sapPartCode = ""
-      actionType = ""
-      observation = ""
-      unit = ""
-      message = "Repuesto agregado."
+      noteText = ""
+      message = nil
       onChanged()
-    } catch ExecutionStoreError.invalidQuantity {
-      message = "La cantidad debe ser mayor que cero."
     } catch {
-      message = "No se pudo agregar el repuesto."
+      message = "No se pudo guardar la anotación."
     }
   }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ProfileView: View {
   @Environment(AppModel.self) private var appModel
@@ -8,21 +9,57 @@ struct ProfileView: View {
   var body: some View {
     NavigationStack {
       List {
-        Section("Técnico") {
-          LabeledContent("Nombre", value: appModel.session?.technicianFullName ?? "—")
-          LabeledContent("Correo", value: appModel.session?.technicianEmail ?? "—")
+        Section {
+          HStack(spacing: 16) {
+            ZStack {
+              Circle()
+                .fill(SchindlerTheme.brandRed.opacity(0.12))
+                .frame(width: 64, height: 64)
+              Text(initials)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(SchindlerTheme.brandRed)
+            }
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+              Text(appModel.session?.technicianFullName ?? "Técnico")
+                .font(.title3.weight(.semibold))
+              Text(appModel.session?.technicianEmail ?? "—")
+                .font(.subheadline)
+                .foregroundStyle(SchindlerTheme.secondaryLabel)
+            }
+            Spacer(minLength: 0)
+          }
+          .padding(.vertical, 8)
+          .accessibilityElement(children: .combine)
+          .accessibilityLabel("\(appModel.session?.technicianFullName ?? "Técnico"), \(appModel.session?.technicianEmail ?? "")")
         }
 
-        Section("Sincronización") {
-          LabeledContent("Última sync", value: lastSyncText)
-          LabeledContent("Pendientes", value: "\(appModel.pendingCount)")
-          LabeledContent("Estado", value: statusText)
+        Section {
+          LabeledContent {
+            Text(lastSyncText)
+          } label: {
+            Label("Última sync", systemImage: "clock.arrow.circlepath")
+          }
+          LabeledContent {
+            Text("\(appModel.pendingCount)")
+              .foregroundStyle(appModel.pendingCount > 0 ? SchindlerTheme.brandRed : SchindlerTheme.label)
+              .fontWeight(appModel.pendingCount > 0 ? .semibold : .regular)
+          } label: {
+            Label("Pendientes", systemImage: "arrow.up.circle")
+          }
+          LabeledContent {
+            Text(statusText)
+              .foregroundStyle(statusForeground)
+          } label: {
+            Label("Estado", systemImage: "antenna.radiowaves.left.and.right")
+          }
 
           Button {
             Task { await retry() }
           } label: {
             HStack {
-              Text("Reintentar")
+              Label("Reintentar", systemImage: "arrow.clockwise")
                 .fontWeight(.semibold)
               Spacer()
               if isRetrying {
@@ -34,6 +71,9 @@ struct ProfileView: View {
           .disabled(isRetrying || isLoggingOut)
           .tint(SchindlerTheme.brandRed)
           .accessibilityLabel("Reintentar sincronización")
+        } header: {
+          Text("Sincronización")
+            .textCase(nil)
         }
 
         Section {
@@ -41,7 +81,7 @@ struct ProfileView: View {
             Task { await logout() }
           } label: {
             HStack {
-              Text("Cerrar sesión")
+              Label("Cerrar sesión", systemImage: "rectangle.portrait.and.arrow.right")
                 .fontWeight(.semibold)
               Spacer()
               if isLoggingOut {
@@ -58,10 +98,18 @@ struct ProfileView: View {
       .scrollContentBackground(.hidden)
       .background(SchindlerTheme.canvas)
       .navigationTitle("Perfil")
+      .navigationBarTitleDisplayMode(.large)
       .onAppear {
         appModel.refreshPendingCount()
       }
     }
+  }
+
+  private var initials: String {
+    let name = appModel.session?.technicianFullName ?? ""
+    let parts = name.split(separator: " ").prefix(2)
+    let chars = parts.compactMap { $0.first.map(String.init) }
+    return chars.isEmpty ? "T" : chars.joined().uppercased()
   }
 
   private var lastSyncText: String {
@@ -76,6 +124,14 @@ struct ProfileView: View {
     case .offline: return "Sin conexión"
     case .failed(let message): return message
     case .synced: return "Al día"
+    }
+  }
+
+  private var statusForeground: Color {
+    switch appModel.syncStatus {
+    case .synced, .idle: return SchindlerTheme.success
+    case .offline, .failed: return SchindlerTheme.brandRed
+    case .syncing: return Color(uiColor: .systemBlue)
     }
   }
 

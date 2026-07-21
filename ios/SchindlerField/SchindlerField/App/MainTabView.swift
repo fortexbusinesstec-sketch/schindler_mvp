@@ -11,7 +11,7 @@ struct MainTabView: View {
       TabView(selection: $selectedTab) {
         TodayView()
           .tabItem {
-            Label("Hoy", systemImage: "sun.max.fill")
+            Label("Hoy", systemImage: selectedTab == 0 ? "sun.max.fill" : "sun.max")
           }
           .tag(0)
 
@@ -23,13 +23,13 @@ struct MainTabView: View {
 
         ProfileView()
           .tabItem {
-            Label("Perfil", systemImage: "person.crop.circle")
+            Label("Perfil", systemImage: selectedTab == 2 ? "person.crop.circle.fill" : "person.crop.circle")
           }
           .tag(2)
       }
       .tint(SchindlerTheme.brandRed)
     }
     .background(SchindlerTheme.canvas.ignoresSafeArea())
-    .toolbarBackground(.visible, for: .tabBar)
+    .toolbarBackground(.ultraThinMaterial, for: .tabBar)
   }
 }

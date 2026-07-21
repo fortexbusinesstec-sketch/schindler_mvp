@@ -17,20 +17,35 @@ struct TodayView: View {
     NavigationStack {
       List {
         if let nextOrder {
-          Section("Próxima OT") {
+          Section {
             NavigationLink {
               WorkOrderDetailView(order: nextOrder)
             } label: {
               WorkOrderRow(order: nextOrder, emphasized: true)
             }
+          } header: {
+            Label("Próxima OT", systemImage: "clock.fill")
+              .font(.subheadline.weight(.semibold))
+              .foregroundStyle(SchindlerTheme.secondaryLabel)
+              .textCase(nil)
           }
         }
 
-        Section("Asignadas") {
+        Section {
           if prioritized.isEmpty {
-            Text("No hay órdenes descargadas.")
-              .foregroundStyle(.secondary)
-              .font(.body)
+            VStack(spacing: 8) {
+              Image(systemName: "tray")
+                .font(.title2)
+                .foregroundStyle(SchindlerTheme.secondaryLabel)
+              Text("No hay órdenes descargadas")
+                .font(.body.weight(.medium))
+              Text("Desliza hacia abajo para sincronizar.")
+                .font(.subheadline)
+                .foregroundStyle(SchindlerTheme.secondaryLabel)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 20)
+            .accessibilityElement(children: .combine)
           } else {
             ForEach(prioritized, id: \.id) { order in
               NavigationLink {
@@ -40,12 +55,18 @@ struct TodayView: View {
               }
             }
           }
+        } header: {
+          Label("Asignadas", systemImage: "list.bullet.rectangle")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(SchindlerTheme.secondaryLabel)
+            .textCase(nil)
         }
       }
       .listStyle(.insetGrouped)
       .scrollContentBackground(.hidden)
       .background(SchindlerTheme.canvas)
       .navigationTitle("Hoy")
+      .navigationBarTitleDisplayMode(.large)
       .refreshable {
         await appModel.refreshManually()
       }
@@ -58,7 +79,7 @@ private struct WorkOrderRow: View {
   let emphasized: Bool
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .firstTextBaseline) {
         Text(OrderPresentation.clientName(from: order))
           .font(emphasized ? .title3.weight(.semibold) : .headline)
@@ -68,29 +89,28 @@ private struct WorkOrderRow: View {
         Text(OrderPresentation.statusLabel(order.status))
           .font(.caption.weight(.semibold))
           .foregroundStyle(statusColor)
-          .padding(.horizontal, 8)
-          .padding(.vertical, 4)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 5)
           .background(statusColor.opacity(0.12))
           .clipShape(Capsule())
       }
 
-      Text(OrderPresentation.formattedVisit(order.visitDateTime))
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-
-      Text(OrderPresentation.address(from: order))
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-        .lineLimit(2)
+      metaRow(systemImage: "calendar", text: OrderPresentation.formattedVisit(order.visitDateTime))
+      metaRow(systemImage: "mappin.and.ellipse", text: OrderPresentation.address(from: order), lineLimit: 2)
 
       HStack(spacing: 8) {
-        Text(order.workOrderType)
+        Label(order.workOrderType, systemImage: "wrench.and.screwdriver.fill")
           .font(.caption.weight(.medium))
+          .foregroundStyle(SchindlerTheme.secondaryLabel)
+          .labelStyle(.titleAndIcon)
+
         Text("·")
           .foregroundStyle(.tertiary)
+
         Text(OrderPresentation.equipmentCode(from: order))
           .font(.caption)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(SchindlerTheme.secondaryLabel)
+
         if order.pendingCount > 0 {
           Text("·")
             .foregroundStyle(.tertiary)
@@ -101,23 +121,33 @@ private struct WorkOrderRow: View {
       }
 
       if let local = OrderPresentation.localStatusLabel(order.localExecutionStatus) {
-        Text(local)
-          .font(.caption)
+        Label(local, systemImage: "arrow.triangle.2.circlepath")
+          .font(.caption.weight(.medium))
           .foregroundStyle(SchindlerTheme.brandRed)
       }
     }
-    .padding(.vertical, 4)
+    .padding(.vertical, 6)
     .accessibilityElement(children: .combine)
     .accessibilityLabel(accessibilitySummary)
   }
 
-  private var statusColor: Color {
-    switch order.status {
-    case "in_progress": return .blue
-    case "assigned", "pending": return SchindlerTheme.brandRed
-    case "completed": return .secondary
-    default: return .primary
+  private func metaRow(systemImage: String, text: String, lineLimit: Int = 1) -> some View {
+    Label {
+      Text(text)
+        .font(.subheadline)
+        .foregroundStyle(SchindlerTheme.secondaryLabel)
+        .lineLimit(lineLimit)
+    } icon: {
+      Image(systemName: systemImage)
+        .font(.caption)
+        .foregroundStyle(SchindlerTheme.brandRed.opacity(0.85))
+        .frame(width: 16)
     }
+    .labelStyle(.titleAndIcon)
+  }
+
+  private var statusColor: Color {
+    SchindlerTheme.statusColor(for: order.status)
   }
 
   private var accessibilitySummary: String {

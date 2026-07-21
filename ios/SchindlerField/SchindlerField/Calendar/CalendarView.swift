@@ -18,7 +18,8 @@ struct CalendarView: View {
         }
         .pickerStyle(.segmented)
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
         .accessibilityLabel("Vista de calendario")
 
         Group {
@@ -26,79 +27,93 @@ struct CalendarView: View {
           case .month:
             monthHeader
             monthGrid
+              .padding(.horizontal, 12)
+              .padding(.bottom, 12)
+              .schindlerCard(cornerRadius: SchindlerTheme.radiusL)
+              .padding(.horizontal, 16)
           case .week:
             weekHeader
             weekList
           }
         }
 
-        Divider()
-
         dayOrdersList
       }
-      .background(SchindlerTheme.canvas.ignoresSafeArea())
+      .schindlerScreenBackground()
       .navigationTitle("Calendario")
-      .navigationBarTitleDisplayMode(.inline)
+      .navigationBarTitleDisplayMode(.large)
     }
   }
 
   private var monthHeader: some View {
     HStack {
       Button {
-        shiftMonth(by: -1)
+        withAnimation(.snappy) { shiftMonth(by: -1) }
       } label: {
-        Image(systemName: "chevron.left")
+        Image(systemName: "chevron.left.circle.fill")
+          .font(.title2)
+          .symbolRenderingMode(.hierarchical)
+          .foregroundStyle(SchindlerTheme.brandRed)
           .frame(minWidth: SchindlerTheme.minTap, minHeight: SchindlerTheme.minTap)
       }
       .accessibilityLabel("Mes anterior")
 
       Spacer()
       Text(monthTitle)
-        .font(.headline)
+        .font(.title3.weight(.semibold))
         .accessibilityAddTraits(.isHeader)
       Spacer()
 
       Button {
-        shiftMonth(by: 1)
+        withAnimation(.snappy) { shiftMonth(by: 1) }
       } label: {
-        Image(systemName: "chevron.right")
+        Image(systemName: "chevron.right.circle.fill")
+          .font(.title2)
+          .symbolRenderingMode(.hierarchical)
+          .foregroundStyle(SchindlerTheme.brandRed)
           .frame(minWidth: SchindlerTheme.minTap, minHeight: SchindlerTheme.minTap)
       }
       .accessibilityLabel("Mes siguiente")
     }
-    .padding(.horizontal, 8)
+    .padding(.horizontal, 12)
   }
 
   private var monthGrid: some View {
     let days = daysInMonthGrid()
-    return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 8) {
+    let today = calendar.startOfDay(for: Date())
+    return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 6) {
       ForEach(Array(["L", "M", "X", "J", "V", "S", "D"].enumerated()), id: \.offset) { _, label in
         Text(label)
           .font(.caption.weight(.semibold))
-          .foregroundStyle(.secondary)
+          .foregroundStyle(SchindlerTheme.secondaryLabel)
           .frame(maxWidth: .infinity)
       }
       ForEach(days) { cell in
         if let day = cell.date {
           let count = orderCount(on: day)
+          let isSelected = calendar.isDate(day, inSameDayAs: selectedDay)
+          let isToday = calendar.isDate(day, inSameDayAs: today)
           Button {
-            selectedDay = day
+            withAnimation(.snappy(duration: 0.2)) { selectedDay = day }
           } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: 3) {
               Text("\(calendar.component(.day, from: day))")
-                .font(.body.weight(calendar.isDate(day, inSameDayAs: selectedDay) ? .bold : .regular))
+                .font(.body.weight(isSelected || isToday ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.white : SchindlerTheme.label)
+                .frame(width: 34, height: 34)
+                .background {
+                  if isSelected {
+                    Circle().fill(SchindlerTheme.brandRed)
+                  } else if isToday {
+                    Circle().stroke(SchindlerTheme.brandRed, lineWidth: 1.5)
+                  }
+                }
               Circle()
-                .fill(count > 0 ? SchindlerTheme.brandRed : Color.clear)
-                .frame(width: 6, height: 6)
+                .fill(count > 0 ? (isSelected ? Color.white.opacity(0.9) : SchindlerTheme.brandRed) : Color.clear)
+                .frame(width: 5, height: 5)
             }
             .frame(maxWidth: .infinity)
             .frame(minHeight: SchindlerTheme.minTap)
-            .background(
-              calendar.isDate(day, inSameDayAs: selectedDay)
-                ? SchindlerTheme.brandRed.opacity(0.12)
-                : Color.clear
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 8))
           }
           .buttonStyle(.plain)
           .accessibilityLabel(dayAccessibilityLabel(day, count: count))
@@ -107,63 +122,78 @@ struct CalendarView: View {
         }
       }
     }
-    .padding(.horizontal, 12)
-    .padding(.bottom, 8)
+    .padding(.horizontal, 8)
+    .padding(.vertical, 12)
   }
 
   private var weekHeader: some View {
     HStack {
       Button {
-        shiftWeek(by: -1)
+        withAnimation(.snappy) { shiftWeek(by: -1) }
       } label: {
-        Image(systemName: "chevron.left")
+        Image(systemName: "chevron.left.circle.fill")
+          .font(.title2)
+          .symbolRenderingMode(.hierarchical)
+          .foregroundStyle(SchindlerTheme.brandRed)
           .frame(minWidth: SchindlerTheme.minTap, minHeight: SchindlerTheme.minTap)
       }
       .accessibilityLabel("Semana anterior")
 
       Spacer()
       Text(weekTitle)
-        .font(.headline)
+        .font(.title3.weight(.semibold))
       Spacer()
 
       Button {
-        shiftWeek(by: 1)
+        withAnimation(.snappy) { shiftWeek(by: 1) }
       } label: {
-        Image(systemName: "chevron.right")
+        Image(systemName: "chevron.right.circle.fill")
+          .font(.title2)
+          .symbolRenderingMode(.hierarchical)
+          .foregroundStyle(SchindlerTheme.brandRed)
           .frame(minWidth: SchindlerTheme.minTap, minHeight: SchindlerTheme.minTap)
       }
       .accessibilityLabel("Semana siguiente")
     }
-    .padding(.horizontal, 8)
+    .padding(.horizontal, 12)
   }
 
   private var weekList: some View {
     let days = daysInSelectedWeek()
+    let today = calendar.startOfDay(for: Date())
     return ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 8) {
+      HStack(spacing: 10) {
         ForEach(days, id: \.self) { day in
           let count = orderCount(on: day)
+          let isSelected = calendar.isDate(day, inSameDayAs: selectedDay)
+          let isToday = calendar.isDate(day, inSameDayAs: today)
           Button {
-            selectedDay = day
+            withAnimation(.snappy(duration: 0.2)) { selectedDay = day }
           } label: {
             VStack(spacing: 6) {
               Text(weekdayShort(day))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(isSelected ? Color.white.opacity(0.85) : SchindlerTheme.secondaryLabel)
               Text("\(calendar.component(.day, from: day))")
                 .font(.title3.weight(.semibold))
+                .foregroundStyle(isSelected ? Color.white : SchindlerTheme.label)
               Text(count == 0 ? " " : "\(count)")
                 .font(.caption2.weight(.bold))
-                .foregroundStyle(count > 0 ? SchindlerTheme.brandRed : .clear)
+                .foregroundStyle(isSelected ? Color.white.opacity(0.9) : (count > 0 ? SchindlerTheme.brandRed : .clear))
             }
-            .frame(width: 56)
-            .frame(minHeight: 72)
-            .background(
-              calendar.isDate(day, inSameDayAs: selectedDay)
-                ? SchindlerTheme.brandRed.opacity(0.12)
-                : SchindlerTheme.card
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .frame(width: 58)
+            .frame(minHeight: 84)
+            .background {
+              RoundedRectangle(cornerRadius: SchindlerTheme.radiusM, style: .continuous)
+                .fill(isSelected ? SchindlerTheme.brandRed : SchindlerTheme.card)
+                .shadow(color: Color.black.opacity(isSelected ? 0.12 : 0.04), radius: 8, y: 3)
+            }
+            .overlay {
+              if isToday && !isSelected {
+                RoundedRectangle(cornerRadius: SchindlerTheme.radiusM, style: .continuous)
+                  .stroke(SchindlerTheme.brandRed.opacity(0.45), lineWidth: 1.5)
+              }
+            }
           }
           .buttonStyle(.plain)
           .accessibilityLabel(dayAccessibilityLabel(day, count: count))
@@ -177,31 +207,45 @@ struct CalendarView: View {
   private var dayOrdersList: some View {
     let dayOrders = orders(on: selectedDay)
     return List {
-      Section(daySectionTitle) {
+      Section {
         if dayOrders.isEmpty {
-          Text("Sin visitas este día.")
-            .foregroundStyle(.secondary)
+          HStack(spacing: 10) {
+            Image(systemName: "calendar.badge.minus")
+              .foregroundStyle(SchindlerTheme.secondaryLabel)
+            Text("Sin visitas este día.")
+              .foregroundStyle(SchindlerTheme.secondaryLabel)
+          }
+          .frame(minHeight: SchindlerTheme.minTap)
         } else {
           ForEach(dayOrders, id: \.id) { order in
             NavigationLink {
               WorkOrderDetailView(order: order)
             } label: {
-              VStack(alignment: .leading, spacing: 4) {
+              VStack(alignment: .leading, spacing: 6) {
                 Text(OrderPresentation.clientName(from: order))
                   .font(.headline)
-                Text(OrderPresentation.formattedVisit(order.visitDateTime))
+                Label(OrderPresentation.formattedVisit(order.visitDateTime), systemImage: "clock")
                   .font(.subheadline)
-                  .foregroundStyle(.secondary)
+                  .foregroundStyle(SchindlerTheme.secondaryLabel)
                 Text(OrderPresentation.statusLabel(order.status))
                   .font(.caption.weight(.semibold))
-                  .foregroundStyle(SchindlerTheme.brandRed)
+                  .foregroundStyle(SchindlerTheme.statusColor(for: order.status))
+                  .padding(.horizontal, 8)
+                  .padding(.vertical, 4)
+                  .background(SchindlerTheme.statusColor(for: order.status).opacity(0.12))
+                  .clipShape(Capsule())
               }
-              .padding(.vertical, 2)
+              .padding(.vertical, 4)
               .frame(minHeight: SchindlerTheme.minTap, alignment: .leading)
               .accessibilityElement(children: .combine)
             }
           }
         }
+      } header: {
+        Text(daySectionTitle)
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(SchindlerTheme.secondaryLabel)
+          .textCase(nil)
       }
     }
     .listStyle(.insetGrouped)
@@ -253,7 +297,6 @@ struct CalendarView: View {
     }
 
     var dates: [Date?] = []
-    // Align Monday-first: weekday 1=Sunday in Gregorian → shift
     let leadingBlanks = (calendar.component(.weekday, from: monthInterval.start) + 5) % 7
     for _ in 0..<leadingBlanks {
       dates.append(nil)

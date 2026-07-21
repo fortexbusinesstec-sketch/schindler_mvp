@@ -60,10 +60,17 @@ struct SchindlerFieldApp: App {
   }
 
   private func configureTabBarAppearance() {
-    let appearance = UITabBarAppearance()
-    appearance.configureWithDefaultBackground()
-    UITabBar.appearance().standardAppearance = appearance
-    UITabBar.appearance().scrollEdgeAppearance = appearance
+    let tab = UITabBarAppearance()
+    tab.configureWithDefaultBackground()
+    UITabBar.appearance().standardAppearance = tab
+    UITabBar.appearance().scrollEdgeAppearance = tab
     UITabBar.appearance().itemPositioning = .fill
+
+    let nav = UINavigationBarAppearance()
+    nav.configureWithDefaultBackground()
+    UINavigationBar.appearance().standardAppearance = nav
+    UINavigationBar.appearance().compactAppearance = nav
+    UINavigationBar.appearance().scrollEdgeAppearance = nav
+    UINavigationBar.appearance().prefersLargeTitles = true
   }
 }

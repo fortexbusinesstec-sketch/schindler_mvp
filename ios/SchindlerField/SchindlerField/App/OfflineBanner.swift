@@ -5,15 +5,21 @@ struct OfflineBanner: View {
 
   var body: some View {
     if isVisible {
-      Text("Sin conexión — mostrando datos locales")
-        .font(.footnote)
-        .foregroundStyle(.primary)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .padding(.horizontal, 12)
-        .background(Color(red: 0.95, green: 0.93, blue: 0.82))
+      Label("Sin conexión — mostrando datos locales", systemImage: "wifi.slash")
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(SchindlerTheme.label)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 16)
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .bottom) {
+          Rectangle()
+            .fill(Color.orange.opacity(0.55))
+            .frame(height: 2)
+        }
         .accessibilityIdentifier("offlineBanner")
         .accessibilityAddTraits(.isStaticText)
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
   }
 }
