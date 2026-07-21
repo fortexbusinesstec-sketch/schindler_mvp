@@ -183,18 +183,23 @@ struct CalendarView: View {
             .foregroundStyle(.secondary)
         } else {
           ForEach(dayOrders, id: \.id) { order in
-            VStack(alignment: .leading, spacing: 4) {
-              Text(OrderPresentation.clientName(from: order))
-                .font(.headline)
-              Text(OrderPresentation.formattedVisit(order.visitDateTime))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-              Text(OrderPresentation.statusLabel(order.status))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(SchindlerTheme.brandRed)
+            NavigationLink {
+              WorkOrderDetailView(order: order)
+            } label: {
+              VStack(alignment: .leading, spacing: 4) {
+                Text(OrderPresentation.clientName(from: order))
+                  .font(.headline)
+                Text(OrderPresentation.formattedVisit(order.visitDateTime))
+                  .font(.subheadline)
+                  .foregroundStyle(.secondary)
+                Text(OrderPresentation.statusLabel(order.status))
+                  .font(.caption.weight(.semibold))
+                  .foregroundStyle(SchindlerTheme.brandRed)
+              }
+              .padding(.vertical, 2)
+              .frame(minHeight: SchindlerTheme.minTap, alignment: .leading)
+              .accessibilityElement(children: .combine)
             }
-            .padding(.vertical, 2)
-            .accessibilityElement(children: .combine)
           }
         }
       }

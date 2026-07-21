@@ -10,6 +10,9 @@ final class AppModel {
   let sync: SyncEngine
   let repository: OrdersRepository
   let modelContainer: ModelContainer
+  let executionStore: ExecutionStore
+  let uploadPipeline: UploadPipeline
+  let locationService: LocationService
 
   private(set) var syncStatus: SyncStatus = .idle
   private(set) var pendingCount: Int = 0
@@ -22,12 +25,18 @@ final class AppModel {
     auth: AuthService,
     sync: SyncEngine,
     repository: OrdersRepository,
-    modelContainer: ModelContainer
+    modelContainer: ModelContainer,
+    executionStore: ExecutionStore,
+    uploadPipeline: UploadPipeline,
+    locationService: LocationService = LocationService()
   ) {
     self.auth = auth
     self.sync = sync
     self.repository = repository
     self.modelContainer = modelContainer
+    self.executionStore = executionStore
+    self.uploadPipeline = uploadPipeline
+    self.locationService = locationService
     refreshPendingCount()
     mirrorSyncStatus()
   }
@@ -44,7 +53,21 @@ final class AppModel {
       }
     )
     let sync = SyncEngine(client: client, auth: auth, repository: repository)
-    return AppModel(auth: auth, sync: sync, repository: repository, modelContainer: container)
+    let executionStore = ExecutionStore(context: container.mainContext)
+    let uploadPipeline = UploadPipeline(
+      client: client,
+      context: container.mainContext,
+      executionStore: executionStore
+    )
+    return AppModel(
+      auth: auth,
+      sync: sync,
+      repository: repository,
+      modelContainer: container,
+      executionStore: executionStore,
+      uploadPipeline: uploadPipeline,
+      locationService: LocationService()
+    )
   }
 
   func handleScenePhase(_ phase: ScenePhase) {

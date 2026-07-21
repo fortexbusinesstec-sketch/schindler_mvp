@@ -18,7 +18,11 @@ struct TodayView: View {
       List {
         if let nextOrder {
           Section("Próxima OT") {
-            WorkOrderRow(order: nextOrder, emphasized: true)
+            NavigationLink {
+              WorkOrderDetailView(order: nextOrder)
+            } label: {
+              WorkOrderRow(order: nextOrder, emphasized: true)
+            }
           }
         }
 
@@ -29,7 +33,11 @@ struct TodayView: View {
               .font(.body)
           } else {
             ForEach(prioritized, id: \.id) { order in
-              WorkOrderRow(order: order, emphasized: false)
+              NavigationLink {
+                WorkOrderDetailView(order: order)
+              } label: {
+                WorkOrderRow(order: order, emphasized: false)
+              }
             }
           }
         }

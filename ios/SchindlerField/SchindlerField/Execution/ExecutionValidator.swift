@@ -35,7 +35,9 @@ struct ExecutionValidator: Sendable {
 
       if task.requiresPhoto {
         let hasPhoto = order.attachments.contains(where: { $0.workOrderTaskId == task.id })
-          || order.uploads.contains(where: { $0.taskId == task.id && $0.kind == "photo" })
+          || order.uploads.contains(where: {
+            $0.taskId == task.id && $0.kind.lowercased() == "photo"
+          })
         if !hasPhoto {
           issues.append(
             ExecutionValidationIssue(
@@ -81,7 +83,7 @@ struct ExecutionValidator: Sendable {
   }
 
   private func hasSignatureAndName(on order: LocalWorkOrder) -> Bool {
-    let hasSignatureUpload = order.uploads.contains(where: { $0.kind == "signature" })
+    let hasSignatureUpload = order.uploads.contains(where: { $0.kind.lowercased() == "signature" })
       || order.attachments.contains(where: {
         ($0.category ?? "").uppercased().contains("SIGNATURE")
       })
