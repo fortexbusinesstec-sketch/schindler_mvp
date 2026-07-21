@@ -11,7 +11,12 @@ final class AppModel {
   let repository: OrdersRepository
   let modelContainer: ModelContainer
 
+  private(set) var syncStatus: SyncStatus = .idle
+  private(set) var pendingCount: Int = 0
+
   private var didBootstrapSessionPull = false
+
+  var session: AuthSession? { auth.currentSession }
 
   init(
     auth: AuthService,
@@ -23,6 +28,8 @@ final class AppModel {
     self.sync = sync
     self.repository = repository
     self.modelContainer = modelContainer
+    refreshPendingCount()
+    mirrorSyncStatus()
   }
 
   static func live(config: AppConfig = .current) throws -> AppModel {
@@ -41,15 +48,18 @@ final class AppModel {
   }
 
   func handleScenePhase(_ phase: ScenePhase) {
-    guard phase == .active, auth.currentSession != nil else { return }
+    guard phase == .active, session != nil else { return }
     Task { await refreshQuietly() }
   }
 
   func handleSessionChange() {
-    guard auth.currentSession != nil else {
+    guard session != nil else {
       didBootstrapSessionPull = false
+      syncStatus = .idle
+      pendingCount = 0
       return
     }
+    refreshPendingCount()
     guard !didBootstrapSessionPull else { return }
     didBootstrapSessionPull = true
     Task { await refreshQuietly() }
@@ -59,11 +69,59 @@ final class AppModel {
     await refreshQuietly()
   }
 
+  func retrySync() async {
+    await refreshQuietly()
+  }
+
+  func logout() async {
+    do {
+      try await auth.logout()
+    } catch {
+      // AuthService clears local session even on network failure.
+    }
+    didBootstrapSessionPull = false
+    pendingCount = 0
+    syncStatus = .idle
+  }
+
+  func refreshPendingCount() {
+    do {
+      pendingCount = try repository.activeOrders().reduce(0) { $0 + $1.pendingCount }
+    } catch {
+      pendingCount = 0
+    }
+  }
+
+  func prioritizedOrders() -> [LocalWorkOrder] {
+    let orders = (try? repository.activeOrders()) ?? []
+    return OrderPresentation.prioritized(orders)
+  }
+
+  func nextOrder() -> LocalWorkOrder? {
+    OrderPresentation.nextOrder(from: prioritizedOrders())
+  }
+
   private func refreshQuietly() async {
+    syncStatus = .syncing
     do {
       try await sync.pullNow()
+      refreshPendingCount()
+      mirrorSyncStatus()
     } catch {
-      // Banner / lastErrorMessage updated by SyncEngine.
+      refreshPendingCount()
+      mirrorSyncStatus()
+    }
+  }
+
+  private func mirrorSyncStatus() {
+    if sync.showsOfflineBanner {
+      syncStatus = .offline
+    } else if let message = sync.lastErrorMessage, !message.isEmpty {
+      syncStatus = .failed(message)
+    } else if let lastSyncAt = sync.lastSyncAt {
+      syncStatus = .synced(lastSyncAt)
+    } else {
+      syncStatus = .idle
     }
   }
 }

@@ -1,5 +1,6 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
+import UIKit
 
 @main
 struct SchindlerFieldApp: App {
@@ -15,6 +16,8 @@ struct SchindlerFieldApp: App {
             .environment(appModel.auth)
             .environment(appModel)
             .modelContainer(appModel.modelContainer)
+            .preferredColorScheme(.light)
+            .tint(SchindlerTheme.brandRed)
             .onChange(of: scenePhase) { _, phase in
               appModel.handleScenePhase(phase)
             }
@@ -22,15 +25,18 @@ struct SchindlerFieldApp: App {
               appModel.handleSessionChange()
             }
             .onAppear {
+              configureTabBarAppearance()
               appModel.handleSessionChange()
               appModel.handleScenePhase(scenePhase)
             }
         } else if let bootstrapError {
           Text(bootstrapError)
             .padding()
+            .preferredColorScheme(.light)
         } else {
           ProgressView("Cargando…")
             .task { bootstrap() }
+            .preferredColorScheme(.light)
         }
       }
     }
@@ -38,21 +44,10 @@ struct SchindlerFieldApp: App {
 
   @ViewBuilder
   private func root(_ appModel: AppModel) -> some View {
-    Group {
-      if appModel.auth.currentSession != nil {
-        VStack(spacing: 12) {
-          Text("Schindler Field")
-            .font(.title.weight(.semibold))
-          if appModel.sync.showsOfflineBanner {
-            Text("Sin conexión")
-              .font(.footnote)
-              .foregroundStyle(.secondary)
-              .accessibilityIdentifier("offlineBanner")
-          }
-        }
-      } else {
-        LoginView(auth: appModel.auth)
-      }
+    if appModel.session != nil {
+      MainTabView()
+    } else {
+      LoginView(auth: appModel.auth)
     }
   }
 
@@ -62,5 +57,13 @@ struct SchindlerFieldApp: App {
     } catch {
       bootstrapError = "No se pudo iniciar el almacén local."
     }
+  }
+
+  private func configureTabBarAppearance() {
+    let appearance = UITabBarAppearance()
+    appearance.configureWithDefaultBackground()
+    UITabBar.appearance().standardAppearance = appearance
+    UITabBar.appearance().scrollEdgeAppearance = appearance
+    UITabBar.appearance().itemPositioning = .fill
   }
 }
