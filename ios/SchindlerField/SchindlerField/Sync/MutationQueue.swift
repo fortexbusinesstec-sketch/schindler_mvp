@@ -35,14 +35,24 @@ final class MutationQueue {
       try context.save()
 
       let body = MobileDTO.PushRequest(mutations: try batch.map(makeDTO))
-      let response: MobileDTO.PushResponse = try await client.request(
-        MobileDTO.PushResponse.self,
-        method: "POST",
-        path: "api/mobile/v1/sync/push",
-        queryItems: [],
-        body: body,
-        authenticated: true
-      )
+      let response: MobileDTO.PushResponse
+      do {
+        response = try await client.request(
+          MobileDTO.PushResponse.self,
+          method: "POST",
+          path: "api/mobile/v1/sync/push",
+          queryItems: [],
+          body: body,
+          authenticated: true
+        )
+      } catch {
+        // Keep queue recoverable: never drop without ack.
+        for mutation in batch {
+          mutation.state = LocalMutationState.failed.rawValue
+        }
+        try context.save()
+        throw error
+      }
 
       let resultsByID = Dictionary(uniqueKeysWithValues: response.mutations.map { ($0.mutationId, $0) })
       for mutation in batch {

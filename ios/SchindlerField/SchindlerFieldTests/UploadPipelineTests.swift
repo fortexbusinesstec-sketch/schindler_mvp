@@ -99,6 +99,8 @@ struct UploadPipelineTests {
         imageData: minimalJPEGData()
       )
       Issue.record("Expected put failure")
+    } catch let error as APIError {
+      #expect(error == APIError.transport("put failed"))
     } catch let error as UploadPipelineError {
       #expect(error == .putFailed)
     }

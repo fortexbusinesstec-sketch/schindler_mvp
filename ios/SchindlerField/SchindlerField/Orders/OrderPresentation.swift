@@ -9,6 +9,16 @@ enum SyncStatus: Equatable, Sendable {
 }
 
 enum OrderPresentation {
+  static let administrativeReviewMessage =
+    "Tu trabajo se conservó para revisión administrativa"
+
+  static func needsAdministrativeReview(_ order: LocalWorkOrder) -> Bool {
+    if order.localExecutionStatus == LocalExecutionStatus.conflict.rawValue {
+      return true
+    }
+    return order.reviewStatus.lowercased() == "pending"
+  }
+
   static func clientName(from order: LocalWorkOrder) -> String {
     decodeNamedEntity(order.clientJSON)?.name ?? "Cliente"
   }

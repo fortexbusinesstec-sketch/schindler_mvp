@@ -23,6 +23,15 @@ struct WorkOrderDetailView: View {
 
   var body: some View {
     List {
+      if OrderPresentation.needsAdministrativeReview(order) {
+        Section {
+          Text(OrderPresentation.administrativeReviewMessage)
+            .font(.body)
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("administrativeReviewNotice")
+        }
+      }
+
       headerSection
       if let risks = OrderPresentation.risksText(from: order) {
         Section("Riesgos") {

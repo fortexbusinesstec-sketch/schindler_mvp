@@ -18,6 +18,8 @@ final class AppModel {
   private(set) var pendingCount: Int = 0
 
   private var didBootstrapSessionPull = false
+  private var isNetworkMonitorRunning = false
+  private let networkMonitor = NetworkReconnectMonitor()
 
   var session: AuthSession? { auth.currentSession }
 
@@ -52,12 +54,19 @@ final class AppModel {
         try? KeychainStore().loadSession()?.accessToken
       }
     )
-    let sync = SyncEngine(client: client, auth: auth, repository: repository)
     let executionStore = ExecutionStore(context: container.mainContext)
     let uploadPipeline = UploadPipeline(
       client: client,
       context: container.mainContext,
       executionStore: executionStore
+    )
+    let mutationQueue = MutationQueue(client: client, context: container.mainContext)
+    let sync = SyncEngine(
+      client: client,
+      auth: auth,
+      repository: repository,
+      mutationQueue: mutationQueue,
+      uploadPipeline: uploadPipeline
     )
     return AppModel(
       auth: auth,
@@ -77,12 +86,15 @@ final class AppModel {
 
   func handleSessionChange() {
     guard session != nil else {
+      networkMonitor.stop()
+      isNetworkMonitorRunning = false
       didBootstrapSessionPull = false
       syncStatus = .idle
       pendingCount = 0
       return
     }
     refreshPendingCount()
+    startNetworkMonitorIfNeeded()
     guard !didBootstrapSessionPull else { return }
     didBootstrapSessionPull = true
     Task { await refreshQuietly() }
@@ -97,6 +109,8 @@ final class AppModel {
   }
 
   func logout() async {
+    networkMonitor.stop()
+    isNetworkMonitorRunning = false
     do {
       try await auth.logout()
     } catch {
@@ -124,10 +138,20 @@ final class AppModel {
     OrderPresentation.nextOrder(from: prioritizedOrders())
   }
 
+  private func startNetworkMonitorIfNeeded() {
+    guard !isNetworkMonitorRunning else { return }
+    isNetworkMonitorRunning = true
+    networkMonitor.start { [weak self] in
+      Task { @MainActor in
+        await self?.refreshQuietly()
+      }
+    }
+  }
+
   private func refreshQuietly() async {
     syncStatus = .syncing
     do {
-      try await sync.pullNow()
+      try await sync.syncAll()
       refreshPendingCount()
       mirrorSyncStatus()
     } catch {

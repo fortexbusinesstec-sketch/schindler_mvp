@@ -119,10 +119,16 @@ final class FakeAPIClient: APIRequesting, @unchecked Sendable {
   private(set) var lastRefreshToken: String?
   private(set) var lastPullCursor: String?
   private(set) var lastPushMutationIds: [String] = []
+  private(set) var allPushedMutationIds: [String] = []
   private(set) var pushBatchSizes: [Int] = []
   private(set) var lastPrepareKind: String?
   var pullUnauthorizedBeforeSuccess = false
   var pullTransportError = false
+  var pushTransportError = false
+  /// When > 0, the next N sync/push calls throw transport before succeeding.
+  var pushTransportFailuresRemaining = 0
+  /// When > 0, the next N sync/pull calls throw transport before succeeding.
+  var pullTransportFailuresRemaining = 0
   private var didEmitPullUnauthorized = false
 
   func stubLogin(_ tokens: MobileDTO.AuthTokens) {
@@ -189,6 +195,10 @@ final class FakeAPIClient: APIRequesting, @unchecked Sendable {
       if pullTransportError {
         throw APIError.transport("offline")
       }
+      if pullTransportFailuresRemaining > 0 {
+        pullTransportFailuresRemaining -= 1
+        throw APIError.transport("offline")
+      }
       if pullUnauthorizedBeforeSuccess, !didEmitPullUnauthorized {
         didEmitPullUnauthorized = true
         throw APIError.unauthorized(code: "token_expired", message: "Access token expired")
@@ -201,10 +211,18 @@ final class FakeAPIClient: APIRequesting, @unchecked Sendable {
         throw APIError.unauthorized(code: "missing_token", message: "Access token required")
       }
       pushCallCount += 1
+      if pushTransportError {
+        throw APIError.transport("offline")
+      }
+      if pushTransportFailuresRemaining > 0 {
+        pushTransportFailuresRemaining -= 1
+        throw APIError.transport("offline")
+      }
       guard let body else { throw APIError.invalidResponse }
       let data = try JSONEncoder.mobile.encode(AnyEncodableBox(body))
       let request = try JSONDecoder.mobile.decode(MobileDTO.PushRequest.self, from: data)
       lastPushMutationIds = request.mutations.map(\.mutationId)
+      allPushedMutationIds.append(contentsOf: lastPushMutationIds)
       pushBatchSizes.append(request.mutations.count)
       let results: [MobileDTO.MutationResult]
       if pushAutoApply {

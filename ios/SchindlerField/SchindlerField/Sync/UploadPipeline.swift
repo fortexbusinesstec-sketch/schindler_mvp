@@ -37,6 +37,7 @@ enum UploadPipelineError: Error, Equatable, Sendable {
   case missingOrder
   case encodingFailed
   case putFailed
+  case missingLocalFile
 }
 
 @MainActor
@@ -128,6 +129,14 @@ final class UploadPipeline {
     )
   }
 
+  /// Resumes LocalUpload rows that still have a local file (never deletes without confirm).
+  func flushPendingUploads() async throws {
+    let uploads = try fetchResumableUploads()
+    for upload in uploads {
+      try await resumeUpload(upload)
+    }
+  }
+
   private func runUpload(
     order: LocalWorkOrder,
     taskId: String?,
@@ -141,7 +150,7 @@ final class UploadPipeline {
     let data = try Data(contentsOf: fileURL)
     let checksum = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
 
-    let prepareBody = PrepareUploadBody(
+    let prepared = try await prepareUpload(
       workOrderId: order.id,
       taskId: taskId,
       category: category,
@@ -149,14 +158,6 @@ final class UploadPipeline {
       contentType: contentType,
       fileSize: data.count,
       checksum: checksum
-    )
-    let prepared = try await client.request(
-      MobileDTO.PreparedUpload.self,
-      method: "POST",
-      path: "api/mobile/v1/uploads/prepare",
-      queryItems: [],
-      body: prepareBody,
-      authenticated: true
     )
 
     let local = LocalUpload(
@@ -169,59 +170,193 @@ final class UploadPipeline {
       fileSize: data.count,
       checksum: checksum,
       state: LocalUploadState.prepared.rawValue,
+      category: category,
+      signerName: signerName,
+      signerTitle: signerTitle,
       workOrder: order
     )
     context.insert(local)
     try context.save()
 
+    try await putBinary(prepared: prepared, data: data, upload: local)
+    try await confirmAndFinalize(upload: local, order: order, fileURL: fileURL)
+    return local
+  }
+
+  private func resumeUpload(_ upload: LocalUpload) async throws {
+    guard !upload.localFilePath.isEmpty else { return }
+    let fileURL = URL(fileURLWithPath: upload.localFilePath)
+    guard FileManager.default.fileExists(atPath: fileURL.path) else {
+      throw UploadPipelineError.missingLocalFile
+    }
+
+    let order = try resolveOrder(for: upload)
+    let data = try Data(contentsOf: fileURL)
+
+    if upload.state == LocalUploadState.uploaded.rawValue {
+      try await confirmAndFinalize(upload: upload, order: order, fileURL: fileURL)
+      return
+    }
+
+    let checksum =
+      upload.checksum.isEmpty
+      ? SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+      : upload.checksum
+    upload.checksum = checksum
+    upload.fileSize = data.count
+    if upload.contentType.isEmpty {
+      upload.contentType = upload.kind.uppercased() == "SIGNATURE" ? "image/png" : "image/jpeg"
+    }
+
+    let prepared = try await prepareUpload(
+      workOrderId: order.id,
+      taskId: upload.taskId,
+      category: upload.category,
+      kind: upload.kind,
+      contentType: upload.contentType,
+      fileSize: data.count,
+      checksum: checksum
+    )
+    upload.uploadId = prepared.uploadId
+    upload.state = LocalUploadState.prepared.rawValue
+    try context.save()
+
+    try await putBinary(prepared: prepared, data: data, upload: upload)
+    try await confirmAndFinalize(upload: upload, order: order, fileURL: fileURL)
+  }
+
+  private func fetchResumableUploads() throws -> [LocalUpload] {
+    let prepared = LocalUploadState.prepared.rawValue
+    let uploaded = LocalUploadState.uploaded.rawValue
+    let failed = LocalUploadState.failed.rawValue
+    let pendingPrepare = LocalUploadState.pendingPrepare.rawValue
+    let descriptor = FetchDescriptor<LocalUpload>(
+      predicate: #Predicate { upload in
+        !upload.localFilePath.isEmpty
+          && (upload.state == prepared
+            || upload.state == uploaded
+            || upload.state == failed
+            || upload.state == pendingPrepare)
+      }
+    )
+    return try context.fetch(descriptor)
+  }
+
+  private func prepareUpload(
+    workOrderId: String,
+    taskId: String?,
+    category: String?,
+    kind: String,
+    contentType: String,
+    fileSize: Int,
+    checksum: String
+  ) async throws -> MobileDTO.PreparedUpload {
+    let prepareBody = PrepareUploadBody(
+      workOrderId: workOrderId,
+      taskId: taskId,
+      category: category,
+      kind: kind,
+      contentType: contentType,
+      fileSize: fileSize,
+      checksum: checksum
+    )
+    return try await client.request(
+      MobileDTO.PreparedUpload.self,
+      method: "POST",
+      path: "api/mobile/v1/uploads/prepare",
+      queryItems: [],
+      body: prepareBody,
+      authenticated: true
+    )
+  }
+
+  private func putBinary(
+    prepared: MobileDTO.PreparedUpload,
+    data: Data,
+    upload: LocalUpload
+  ) async throws {
     do {
       try await uploader.put(
         url: prepared.uploadUrl,
         headers: prepared.requiredHeaders,
         body: data
       )
+    } catch let error as APIError {
+      upload.state = LocalUploadState.failed.rawValue
+      try context.save()
+      if case .transport = error {
+        throw error
+      }
+      throw UploadPipelineError.putFailed
     } catch {
-      local.state = LocalUploadState.failed.rawValue
+      upload.state = LocalUploadState.failed.rawValue
       try context.save()
       throw UploadPipelineError.putFailed
     }
-
-    local.state = LocalUploadState.uploaded.rawValue
+    upload.state = LocalUploadState.uploaded.rawValue
     try context.save()
+  }
 
+  private func confirmAndFinalize(
+    upload: LocalUpload,
+    order: LocalWorkOrder,
+    fileURL: URL
+  ) async throws {
     let confirm = try await client.request(
       MobileDTO.UploadConfirmation.self,
       method: "POST",
       path: "api/mobile/v1/uploads/confirm",
       queryItems: [],
-      body: ConfirmUploadBody(workOrderId: order.id, uploadId: prepared.uploadId),
+      body: ConfirmUploadBody(workOrderId: order.id, uploadId: upload.uploadId),
       authenticated: true
     )
-    local.state = LocalUploadState.confirmed.rawValue
-    local.remoteAttachmentId = confirm.attachmentId ?? confirm.signatureId
+    upload.state = LocalUploadState.confirmed.rawValue
+    upload.remoteAttachmentId = confirm.attachmentId ?? confirm.signatureId
     try context.save()
 
-    if kind == "PHOTO" {
-      let attachmentId = confirm.attachmentId ?? prepared.uploadId
+    try enqueueAfterConfirm(upload: upload, order: order, confirm: confirm)
+
+    try fileStore.deleteIfExists(at: fileURL)
+    upload.localFilePath = ""
+    try context.save()
+  }
+
+  private func enqueueAfterConfirm(
+    upload: LocalUpload,
+    order: LocalWorkOrder,
+    confirm: MobileDTO.UploadConfirmation
+  ) throws {
+    if upload.kind.uppercased() == "PHOTO" {
+      let attachmentId = confirm.attachmentId ?? upload.uploadId
       _ = try executionStore.enqueueRegisterAttachment(
         order: order,
         attachmentId: attachmentId,
-        taskId: taskId,
-        category: category
+        taskId: upload.taskId,
+        category: upload.category
       )
     } else {
       _ = try executionStore.enqueueSaveSignature(
         order: order,
-        uploadId: prepared.uploadId,
-        signerName: signerName ?? "",
-        signerTitle: signerTitle
+        uploadId: upload.uploadId,
+        signerName: upload.signerName ?? "",
+        signerTitle: upload.signerTitle
       )
     }
+  }
 
-    try fileStore.deleteIfExists(at: fileURL)
-    local.localFilePath = ""
-    try context.save()
-    return local
+  private func resolveOrder(for upload: LocalUpload) throws -> LocalWorkOrder {
+    if let order = upload.workOrder {
+      return order
+    }
+    let targetID = upload.workOrderId
+    var descriptor = FetchDescriptor<LocalWorkOrder>(
+      predicate: #Predicate { $0.id == targetID }
+    )
+    descriptor.fetchLimit = 1
+    guard let order = try context.fetch(descriptor).first else {
+      throw UploadPipelineError.missingOrder
+    }
+    return order
   }
 }
 

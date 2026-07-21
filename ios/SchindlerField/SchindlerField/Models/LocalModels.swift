@@ -280,6 +280,9 @@ final class LocalUpload {
   var checksum: String
   var remoteAttachmentId: String?
   var state: String
+  var category: String?
+  var signerName: String?
+  var signerTitle: String?
   var workOrder: LocalWorkOrder?
 
   init(
@@ -293,6 +296,9 @@ final class LocalUpload {
     checksum: String,
     remoteAttachmentId: String? = nil,
     state: String = LocalUploadState.pendingPrepare.rawValue,
+    category: String? = nil,
+    signerName: String? = nil,
+    signerTitle: String? = nil,
     workOrder: LocalWorkOrder? = nil
   ) {
     self.uploadId = uploadId
@@ -305,6 +311,9 @@ final class LocalUpload {
     self.checksum = checksum
     self.remoteAttachmentId = remoteAttachmentId
     self.state = state
+    self.category = category
+    self.signerName = signerName
+    self.signerTitle = signerTitle
     self.workOrder = workOrder
   }
 }
