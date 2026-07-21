@@ -5,6 +5,11 @@ import { uploadFile, deleteFile, generateFileKey, getFileKeyFromUrl } from '@/li
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
+type BoundedBody =
+  | { kind: 'body'; bytes: Uint8Array }
+  | { kind: 'empty' }
+  | { kind: 'too_large' }
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -51,8 +56,22 @@ export async function POST(request: Request) {
   if (Number.isFinite(contentLength) && contentLength > MAX_ATTACHMENT_BYTES) {
     return NextResponse.json({ error: 'Attachment is too large' }, { status: 413 });
   }
+
+  const boundedBody = await readBoundedBody(request);
+  if (boundedBody.kind === 'too_large') {
+    return NextResponse.json({ error: 'Attachment is too large' }, { status: 413 });
+  }
+  if (boundedBody.kind === 'empty') {
+    return NextResponse.json({ error: 'Invalid multipart payload' }, { status: 400 });
+  }
+
   try {
-    const formData = await request.formData();
+    let formData: FormData;
+    try {
+      formData = await boundedMultipartRequest(request, boundedBody.bytes).formData();
+    } catch {
+      return NextResponse.json({ error: 'Invalid multipart payload' }, { status: 400 });
+    }
     const work_order_id = formData.get('work_order_id') as string;
     const category = formData.get('category') as string;
     const description = formData.get('description') as string | null;
@@ -95,6 +114,48 @@ export async function POST(request: Request) {
     console.error('Error creating attachment:', error);
     return NextResponse.json({ error: 'Failed to create attachment' }, { status: 500 });
   }
+}
+
+async function readBoundedBody(request: Request): Promise<BoundedBody> {
+  if (!request.body) return { kind: 'empty' }
+
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > MAX_ATTACHMENT_BYTES) {
+        await reader.cancel('Attachment exceeds upload limit')
+        return { kind: 'too_large' }
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+
+  if (total === 0) return { kind: 'empty' }
+  const bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { kind: 'body', bytes }
+}
+
+function boundedMultipartRequest(request: Request, bytes: Uint8Array): Request {
+  const headers = new Headers(request.headers)
+  headers.delete('content-length')
+  const payload = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+  return new Request(request.url, {
+    method: request.method,
+    headers,
+    body: payload,
+  })
 }
 
 export async function DELETE(request: Request) {

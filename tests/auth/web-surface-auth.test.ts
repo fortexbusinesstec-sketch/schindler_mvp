@@ -26,7 +26,7 @@ describe('web session surfaces', () => {
     const source = await readFile(path.join(process.cwd(), 'app/api/attachments/route.ts'), 'utf8')
     const post = source.slice(source.indexOf('export async function POST'), source.indexOf('export async function DELETE'))
     const deletion = source.slice(source.indexOf('export async function DELETE'))
-    expect(post.indexOf('requireWebSessionRequest')).toBeLessThan(post.indexOf('request.formData'))
+    expect(post.indexOf('requireWebSessionRequest')).toBeLessThan(post.indexOf('boundedMultipartRequest'))
     expect(deletion.indexOf('requireWebSessionRequest')).toBeLessThan(deletion.indexOf('SELECT file_url'))
   })
 })
