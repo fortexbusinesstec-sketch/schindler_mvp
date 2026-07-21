@@ -239,7 +239,7 @@ async function serializeOrderChildren(
   const placeholders = ids.map(() => '?').join(', ')
   const [taskResult, responseResult, materialResult, attachmentResult] = await Promise.all([
     client.execute({
-      sql: `SELECT id, work_order_id, title, response_type, required, options_json, requires_photo, photo_category, order_index
+      sql: `SELECT id, work_order_id, title, response_type, required, options_json, requires_photo, photo_category, order_index, template_version
             FROM work_order_tasks
             WHERE work_order_id IN (${placeholders})
             ORDER BY work_order_id, order_index, id`,
@@ -282,6 +282,7 @@ async function serializeOrderChildren(
       requires_photo: truthy(row.requires_photo),
       photo_category: photoCategory(row.photo_category),
       order_index: requiredInteger(row.order_index, 'work_order_tasks.order_index'),
+      template_version: requiredInteger(row.template_version, 'work_order_tasks.template_version'),
     })
   }
 

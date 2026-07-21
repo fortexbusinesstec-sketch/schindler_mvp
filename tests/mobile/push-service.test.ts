@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/db', () => ({ db: {} }))
 
 import type { MobileMutation, MutationType } from '@/lib/mobile/contracts'
+import { parseMutationPayload } from '@/lib/mobile/sync/mutation-handlers'
 import { MobileSyncBusyError, pushMutations } from '@/lib/mobile/sync/push-service'
 
 let client: Client | undefined
@@ -43,6 +44,17 @@ describe('mobile push synchronization', () => {
       .toEqual({ latitude: -12.0464, longitude: -77.0428, accuracy_meters: 8 })
     expect(await row(client, 'SELECT operation, revision FROM mobile_change_log WHERE work_order_id = ?', ['order-1']))
       .toMatchObject({ operation: 'START_ORDER', revision: 2 })
+  })
+
+  it('parses START_ORDER with location_justification when GPS is unavailable', () => {
+    expect(parseMutationPayload({
+      mutation_id: '00000000-0000-4000-8000-000000000099',
+      work_order_id: 'order-1',
+      base_revision: 1,
+      type: 'START_ORDER',
+      occurred_at: '2026-07-20T12:00:00.000Z',
+      payload: { location_justification: 'GPS denegado por el cliente' },
+    }).value).toEqual({ location_justification: 'GPS denegado por el cliente' })
   })
 
   it('returns duplicate for the same mutation id without a second write, including concurrent retries', async () => {

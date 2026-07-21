@@ -203,9 +203,9 @@ describe('mobile pull synchronization', () => {
     await client.batch([
       {
         sql: `INSERT INTO work_order_tasks (
-          id, work_order_id, title, response_type, required, options_json, requires_photo, photo_category, order_index
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: ['task-1', 'detailed', 'Inspect brake', 'SINGLE_CHOICE', 1, '["ok","replace"]', 1, 'BEFORE', 2],
+          id, work_order_id, title, response_type, required, options_json, requires_photo, photo_category, order_index, template_version
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: ['task-1', 'detailed', 'Inspect brake', 'SINGLE_CHOICE', 1, '["ok","replace"]', 1, 'BEFORE', 2, 1],
       },
       {
         sql: `INSERT INTO work_order_task_responses (
@@ -245,9 +245,11 @@ describe('mobile pull synchronization', () => {
       attachments: Array<{ id: string; r2_key: string | null }>
     }
 
+    expect(order.tasks[0]).toMatchObject({ id: 'task-1', template_version: 1 })
     expect(order.tasks).toEqual([{
       id: 'task-1', title: 'Inspect brake', response_type: 'SINGLE_CHOICE', required: true,
       options: ['ok', 'replace'], requires_photo: true, photo_category: 'BEFORE', order_index: 2,
+      template_version: 1,
     }])
     expect(order.responses).toEqual([{ id: 'response-confirmed', work_order_task_id: 'task-1', device_id: 'device-1', response: { value: 'ok' }, notes: 'Checked', completed_at: '2026-07-20T10:00:00.000Z' }])
     expect(order.materials).toEqual([{ id: 'material-1', component_id: 'component-1', sap_part_code: 'SAP-9', action_type: 'REPLACEMENT', description: 'Brake shoe', quantity: 2, unit: 'ea', observation: 'Worn' }])
@@ -293,7 +295,7 @@ async function createPullDatabase(): Promise<Client> {
     )`,
     `CREATE TABLE work_order_tasks (
       id TEXT PRIMARY KEY, work_order_id TEXT, title TEXT, response_type TEXT, required INTEGER,
-      options_json TEXT, requires_photo INTEGER, photo_category TEXT, order_index INTEGER
+      options_json TEXT, requires_photo INTEGER, photo_category TEXT, order_index INTEGER, template_version INTEGER
     )`,
     `CREATE TABLE work_order_task_responses (
       id TEXT PRIMARY KEY, work_order_id TEXT, work_order_task_id TEXT, device_id TEXT, response_json TEXT,

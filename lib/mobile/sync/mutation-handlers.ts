@@ -46,7 +46,9 @@ export class RejectedMutationError extends Error {
   }
 }
 
-type StartOrderPayload = { latitude: number; longitude: number; accuracy_meters?: number }
+type StartOrderPayload =
+  | { latitude: number; longitude: number; accuracy_meters?: number; location_justification?: string }
+  | { location_justification: string }
 type SaveResponsePayload = { task_id: string; response: unknown; notes: string | null; task_template_version: number }
 type AddMaterialPayload = {
   component_id: string | null
@@ -309,12 +311,36 @@ function valueFor<Type extends keyof PayloadByType>(
 }
 
 function startOrderPayload(payload: Record<string, unknown>): StartOrderPayload {
+  const hasLatitude = payload.latitude !== undefined
+  const hasLongitude = payload.longitude !== undefined
+  const justificationRaw = payload.location_justification
+  const hasJustification = justificationRaw !== undefined && justificationRaw !== null
+
+  if (!hasLatitude && !hasLongitude) {
+    if (!hasJustification) throw rejected('GPS coordinates or location_justification is required')
+    const location_justification = nonEmptyString(justificationRaw, 'location_justification')
+    return { location_justification }
+  }
+
+  if (hasLatitude !== hasLongitude) throw rejected('GPS coordinates are incomplete')
+
   const latitude = finiteNumber(payload.latitude, 'latitude')
   const longitude = finiteNumber(payload.longitude, 'longitude')
   if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) throw rejected('GPS coordinates are invalid')
   const accuracy = optionalFiniteNumber(payload.accuracy_meters, 'accuracy_meters')
   if (accuracy !== undefined && accuracy < 0) throw rejected('GPS accuracy must be non-negative')
-  return accuracy === undefined ? { latitude, longitude } : { latitude, longitude, accuracy_meters: accuracy }
+
+  const result: {
+    latitude: number
+    longitude: number
+    accuracy_meters?: number
+    location_justification?: string
+  } = { latitude, longitude }
+  if (accuracy !== undefined) result.accuracy_meters = accuracy
+  if (hasJustification) {
+    result.location_justification = nonEmptyString(justificationRaw, 'location_justification')
+  }
+  return result
 }
 
 function saveResponsePayload(payload: Record<string, unknown>): SaveResponsePayload {

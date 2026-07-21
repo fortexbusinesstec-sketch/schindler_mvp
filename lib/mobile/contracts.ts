@@ -48,6 +48,7 @@ export interface MobileWorkOrderPayload {
     requires_photo: boolean
     photo_category: 'BEFORE' | 'DURING' | 'AFTER' | 'EMERGENCY_EVIDENCE' | null
     order_index: number
+    template_version: number
   }>
 }
 
