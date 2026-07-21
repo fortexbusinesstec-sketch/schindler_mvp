@@ -98,7 +98,8 @@ struct SyncEngineTests {
 
     try await env.sync.syncAll()
 
-    #expect(env.http.pushCallCount == 1)
+    // maxBatchSize=1 → one push per drained mutation (start, response, material, signature, complete)
+    #expect(env.http.pushCallCount == 5)
     #expect(env.http.lastPushMutationIds.contains(complete.mutationId))
     #expect(complete.state == LocalMutationState.acked.rawValue)
     #expect(order.localExecutionStatus == LocalExecutionStatus.synced.rawValue)

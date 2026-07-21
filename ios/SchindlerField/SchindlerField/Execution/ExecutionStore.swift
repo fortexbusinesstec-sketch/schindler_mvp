@@ -11,6 +11,7 @@ final class ExecutionStore {
   private let context: ModelContext
   private let validator: ExecutionValidator
   private let encoder = JSONEncoder.mobile
+  private let decoder = JSONDecoder.mobile
 
   init(context: ModelContext, validator: ExecutionValidator = ExecutionValidator()) {
     self.context = context
@@ -75,6 +76,11 @@ final class ExecutionStore {
       payload["notes"] = .null
     }
 
+    // Keep a single local response per task (latest wins).
+    for existing in order.responses where existing.workOrderTaskId == task.id {
+      context.delete(existing)
+    }
+
     let localResponse = LocalResponse(
       id: UUID().uuidString.lowercased(),
       workOrderTaskId: task.id,
@@ -85,12 +91,119 @@ final class ExecutionStore {
     )
     context.insert(localResponse)
 
+    // Coalesce queued SAVE_RESPONSE for the same task instead of stacking mutations.
+    if let pending = order.pendingMutations.first(where: {
+      $0.type == "SAVE_RESPONSE"
+        && ($0.state == LocalMutationState.queued.rawValue || $0.state == LocalMutationState.failed.rawValue)
+        && payloadTaskId($0.payloadJSON) == task.id
+    }) {
+      pending.payloadJSON = try encodeJSON(payload)
+      pending.occurredAt = MobileISO8601.string(from: Date())
+      pending.baseRevision = order.serverRevision
+      pending.state = LocalMutationState.queued.rawValue
+      order.pendingCount = pendingCount(for: order)
+      try context.save()
+      return pending
+    }
+
     let mutation = try enqueue(order: order, type: "SAVE_RESPONSE", payload: payload)
     order.pendingCount = pendingCount(for: order)
     try context.save()
     return mutation
   }
 
+  @discardableResult
+  func enqueueMaterialNote(order: LocalWorkOrder, description: String) throws -> LocalPendingMutation {
+    let note = description.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !note.isEmpty else {
+      throw ExecutionStoreError.emptyMaterialNote
+    }
+
+    let materialId = UUID().uuidString.lowercased()
+    let material = LocalMaterial(
+      id: materialId,
+      materialDescription: note,
+      quantity: 1,
+      workOrder: order
+    )
+    context.insert(material)
+
+    let payload: [String: JSONValue] = [
+      "material_id": .string(materialId),
+      "description": .string(note),
+      "quantity": .number(1),
+      "component_id": .null,
+      "sap_part_code": .null,
+      "action_type": .null,
+      "unit": .null,
+      "observation": .null,
+    ]
+
+    let mutation = try enqueue(order: order, type: "ADD_MATERIAL", payload: payload)
+    order.pendingCount = pendingCount(for: order)
+    try context.save()
+    return mutation
+  }
+
+  @discardableResult
+  func enqueueUpdateMaterialNote(
+    order: LocalWorkOrder,
+    material: LocalMaterial,
+    description: String
+  ) throws -> LocalPendingMutation {
+    let note = description.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !note.isEmpty else {
+      throw ExecutionStoreError.emptyMaterialNote
+    }
+    guard material.workOrder?.id == order.id else {
+      throw ExecutionStoreError.materialNotInOrder
+    }
+
+    material.materialDescription = note
+    material.quantity = 1
+    material.unit = nil
+    material.observation = nil
+    material.componentId = nil
+    material.sapPartCode = nil
+    material.actionType = nil
+
+    let payload: [String: JSONValue] = [
+      "material_id": .string(material.id),
+      "description": .string(note),
+      "quantity": .number(1),
+      "component_id": .null,
+      "sap_part_code": .null,
+      "action_type": .null,
+      "unit": .null,
+      "observation": .null,
+    ]
+
+    let mutation = try enqueue(order: order, type: "UPDATE_MATERIAL", payload: payload)
+    order.pendingCount = pendingCount(for: order)
+    try context.save()
+    return mutation
+  }
+
+  @discardableResult
+  func enqueueRemoveMaterial(order: LocalWorkOrder, material: LocalMaterial) throws -> LocalPendingMutation {
+    guard material.workOrder?.id == order.id else {
+      throw ExecutionStoreError.materialNotInOrder
+    }
+
+    let materialId = material.id
+    let payload: [String: JSONValue] = [
+      "material_id": .string(materialId),
+    ]
+
+    context.delete(material)
+
+    let mutation = try enqueue(order: order, type: "REMOVE_MATERIAL", payload: payload)
+    order.pendingCount = pendingCount(for: order)
+    try context.save()
+    return mutation
+  }
+
+  /// Legacy warehouse-style add kept for tests; field UI uses `enqueueMaterialNote`.
   @discardableResult
   func enqueueMaterial(
     order: LocalWorkOrder,
@@ -106,8 +219,9 @@ final class ExecutionStore {
       throw ExecutionStoreError.invalidQuantity
     }
 
+    let materialId = UUID().uuidString.lowercased()
     let material = LocalMaterial(
-      id: UUID().uuidString.lowercased(),
+      id: materialId,
       componentId: componentId,
       sapPartCode: sapPartCode,
       actionType: actionType,
@@ -120,6 +234,7 @@ final class ExecutionStore {
     context.insert(material)
 
     let payload: [String: JSONValue] = [
+      "material_id": .string(materialId),
       "component_id": componentId.map(JSONValue.string) ?? .null,
       "sap_part_code": sapPartCode.map(JSONValue.string) ?? .null,
       "action_type": actionType.map(JSONValue.string) ?? .null,
@@ -233,6 +348,16 @@ final class ExecutionStore {
     }.count
   }
 
+  private func payloadTaskId(_ json: String) -> String? {
+    guard let data = json.data(using: .utf8),
+          let payload = try? decoder.decode([String: JSONValue].self, from: data),
+          case let .string(taskId)? = payload["task_id"]
+    else {
+      return nil
+    }
+    return taskId
+  }
+
   private func encodeJSON<T: Encodable>(_ value: T) throws -> String {
     let data = try encoder.encode(value)
     guard let string = String(data: data, encoding: .utf8) else {
@@ -245,6 +370,8 @@ final class ExecutionStore {
 enum ExecutionStoreError: Error, Equatable {
   case invalidLocationJustification
   case invalidQuantity
+  case emptyMaterialNote
+  case materialNotInOrder
   case encodingFailed
   case validationFailed([ExecutionValidationIssue])
 }

@@ -91,22 +91,17 @@ struct UploadPipelineTests {
       uploader: uploader
     )
 
-    do {
-      _ = try await pipeline.uploadPhoto(
-        order: order,
-        taskId: "task-1",
-        category: "AFTER",
-        imageData: minimalJPEGData()
-      )
-      Issue.record("Expected put failure")
-    } catch let error as APIError {
-      #expect(error == APIError.transport("put failed"))
-    } catch let error as UploadPipelineError {
-      #expect(error == .putFailed)
-    }
+    // Offline-first: transport put failure returns LocalUpload without throwing.
+    let upload = try await pipeline.uploadPhoto(
+      order: order,
+      taskId: "task-1",
+      category: "AFTER",
+      imageData: minimalJPEGData()
+    )
 
     let uploads = try context.fetch(FetchDescriptor<LocalUpload>())
     #expect(uploads.count == 1)
+    #expect(upload.state == LocalUploadState.failed.rawValue)
     #expect(uploads[0].state == LocalUploadState.failed.rawValue)
     #expect(!uploads[0].localFilePath.isEmpty)
     #expect(FileManager.default.fileExists(atPath: uploads[0].localFilePath))

@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label"
 import { Plus, Pencil, Trash2, Layers, Search } from "lucide-react"
 import { toast } from "sonner"
 
+import { TaskTemplatesEditor } from "@/components/admin/task-templates-editor"
+
 interface RefItem {
   id: string
   description: string
@@ -21,6 +23,7 @@ const tabs = [
   { value: "operation_mode", label: "Modos de Operación", apiKey: "operation_mode" },
   { value: "environment", label: "Ambientes", apiKey: "environment" },
   { value: "control_type", label: "Tipos de Control", apiKey: "control_type" },
+  { value: "task_templates", label: "Plantillas Tareas Móviles", apiKey: "task_templates" },
 ] as const
 
 export function EquipmentTemplates() {
@@ -35,8 +38,9 @@ export function EquipmentTemplates() {
 
   const fetchData = useCallback(async () => {
     try {
+      const refTabs = tabs.filter((t) => t.value !== "task_templates")
       const results = await Promise.all(
-        tabs.map(async (tab) => {
+        refTabs.map(async (tab) => {
           const res = await fetch(`/api/references?table=${tab.apiKey}`)
           const json = await res.json()
           return { key: tab.apiKey, items: json.success ? json.data : [] }
@@ -175,8 +179,11 @@ export function EquipmentTemplates() {
 
         {tabs.map((tab) => (
           <TabsContent key={tab.value} value={tab.value} className="pt-6">
-            <Card>
-              <CardHeader>
+            {tab.value === "task_templates" ? (
+              <TaskTemplatesEditor />
+            ) : (
+              <Card>
+                <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle className="flex items-center gap-2 text-lg">
                     <Layers className="h-5 w-5 text-red-600" />
@@ -238,6 +245,7 @@ export function EquipmentTemplates() {
                 </div>
               </CardContent>
             </Card>
+            )}
           </TabsContent>
         ))}
       </Tabs>

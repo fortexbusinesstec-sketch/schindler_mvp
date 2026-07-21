@@ -248,24 +248,30 @@ struct WorkOrderDetailView: View {
             signatureStrokes = []
           }
           .frame(minHeight: SchindlerTheme.minTap)
-          .disabled(signatureStrokes.isEmpty)
+          .disabled(signatureStrokes.isEmpty || signatureSaved || hasExistingSignature)
 
           Spacer()
 
-          Button {
-            Task { await saveSignature() }
-          } label: {
-            HStack {
-              Text(signatureSaved ? "Actualizar firma" : "Guardar firma")
-                .fontWeight(.semibold)
-              if isSavingSignature {
-                ProgressView()
+          if signatureSaved || hasExistingSignature {
+            Text("Firma guardada")
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+          } else {
+            Button {
+              Task { await saveSignature() }
+            } label: {
+              HStack {
+                Text("Guardar firma")
+                  .fontWeight(.semibold)
+                if isSavingSignature {
+                  ProgressView()
+                }
               }
+              .frame(minHeight: SchindlerTheme.minTap)
             }
-            .frame(minHeight: SchindlerTheme.minTap)
+            .tint(SchindlerTheme.brandRed)
+            .disabled(isSavingSignature || signerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || signatureStrokes.isEmpty)
           }
-          .tint(SchindlerTheme.brandRed)
-          .disabled(isSavingSignature || signerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || signatureStrokes.isEmpty)
         }
       }
     }
@@ -409,7 +415,7 @@ struct WorkOrderDetailView: View {
       appModel.refreshPendingCount()
       validationIssues = appModel.executionStore.validateCompletion(order)
     } catch {
-      errorMessage = "No se pudo guardar la firma. Verifica la conexión e intenta de nuevo."
+      errorMessage = "No se pudo guardar la firma."
     }
   }
 

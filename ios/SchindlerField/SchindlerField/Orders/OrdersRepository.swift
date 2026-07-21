@@ -131,23 +131,27 @@ final class OrdersRepository {
   }
 
   private func replaceServerChildren(on order: LocalWorkOrder, from dto: MobileDTO.WorkOrder) throws {
+    let preserveDraft = shouldPreserveLocalDraft(order)
+
     for task in order.tasks {
       context.delete(task)
     }
-    for response in order.responses {
-      context.delete(response)
-    }
-    for material in order.materials {
-      context.delete(material)
-    }
-    for attachment in order.attachments {
-      context.delete(attachment)
-    }
-
     order.tasks = []
-    order.responses = []
-    order.materials = []
-    order.attachments = []
+
+    if !preserveDraft {
+      for response in order.responses {
+        context.delete(response)
+      }
+      for material in order.materials {
+        context.delete(material)
+      }
+      for attachment in order.attachments {
+        context.delete(attachment)
+      }
+      order.responses = []
+      order.materials = []
+      order.attachments = []
+    }
 
     for taskDTO in dto.tasks {
       let task = LocalTask(
@@ -164,6 +168,11 @@ final class OrdersRepository {
         workOrder: order
       )
       context.insert(task)
+    }
+
+    if preserveDraft {
+      // Keep local responses / materials / attachments until mutations flush.
+      return
     }
 
     for responseDTO in dto.responses {
@@ -209,6 +218,31 @@ final class OrdersRepository {
       )
       context.insert(attachment)
     }
+  }
+
+  /// Avoid wiping in-progress field work when pull races with pending sync or conflict review.
+  private func shouldPreserveLocalDraft(_ order: LocalWorkOrder) -> Bool {
+    if order.localExecutionStatus == LocalExecutionStatus.conflict.rawValue {
+      return true
+    }
+    if order.localExecutionStatus == LocalExecutionStatus.completedPendingSync.rawValue {
+      return true
+    }
+    let hasPendingMutations = order.pendingMutations.contains {
+      $0.state == LocalMutationState.queued.rawValue
+        || $0.state == LocalMutationState.inFlight.rawValue
+        || $0.state == LocalMutationState.failed.rawValue
+    }
+    if hasPendingMutations { return true }
+
+    let hasPendingUploads = order.uploads.contains {
+      !$0.localFilePath.isEmpty
+        && ($0.state == LocalUploadState.pendingPrepare.rawValue
+          || $0.state == LocalUploadState.prepared.rawValue
+          || $0.state == LocalUploadState.uploaded.rawValue
+          || $0.state == LocalUploadState.failed.rawValue)
+    }
+    return hasPendingUploads
   }
 
   private func handleDeletedWorkOrder(id: String) throws {

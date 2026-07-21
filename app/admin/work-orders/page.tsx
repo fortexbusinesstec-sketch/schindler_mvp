@@ -27,8 +27,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
-import { AlertTriangle, Wrench, Calendar, Search, Info, Pencil, Trash2 } from 'lucide-react';
+import { AlertTriangle, Wrench, Calendar, Search, Info, Pencil, Trash2, FileText } from 'lucide-react';
 import { PageContainer, PageHeader, PageSection, CardContainer } from '@/components/ui/page-container';
+import { ExecutionReportModal } from '@/components/admin/execution-report-modal';
 
 interface WorkOrder {
   id: string;
@@ -104,6 +105,8 @@ export default function WorkOrdersPage() {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<WorkOrder | null>(null);
+  const [selectedReportOrderId, setSelectedReportOrderId] = useState<string | null>(null);
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   
   const [emergencyForm, setEmergencyForm] = useState({
     client_id: '',
@@ -728,6 +731,18 @@ export default function WorkOrdersPage() {
                             <Button 
                               variant="ghost" 
                               size="sm" 
+                              className="hover:bg-blue-50 text-blue-600"
+                              title="Reporte de Ejecución Móvil"
+                              onClick={() => {
+                                setSelectedReportOrderId(wo.id);
+                                setIsReportModalOpen(true);
+                              }}
+                            >
+                              <FileText className="h-4 w-4" />
+                            </Button>
+                            <Button 
+                              variant="ghost" 
+                              size="sm" 
                               className="hover:bg-slate-100"
                               onClick={() => handleEdit(wo)}
                             >
@@ -1171,6 +1186,12 @@ export default function WorkOrdersPage() {
             </div>
           </DialogContent>
         </Dialog>
+        {/* Modal Reporte Móvil */}
+        <ExecutionReportModal
+          workOrderId={selectedReportOrderId}
+          isOpen={isReportModalOpen}
+          onClose={() => setIsReportModalOpen(false)}
+        />
       </PageContainer>
     </ClientAdminLayout>
   );

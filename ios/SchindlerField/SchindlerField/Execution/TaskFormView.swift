@@ -476,7 +476,7 @@ struct TaskFormView: View {
         message = "No se pudo leer la foto."
         return
       }
-      let category = task.photoCategory ?? "EVIDENCE"
+      let category = task.photoCategory
       _ = try await uploadPipeline.uploadPhoto(
         order: order,
         taskId: task.id,

@@ -6,6 +6,7 @@ protocol FileStoring: Sendable {
   func deleteIfExists(at url: URL) throws
   func fileExists(at url: URL) -> Bool
   func availableBytes() throws -> Int64
+  func clearAllEvidence() throws
 }
 
 enum FileStoreError: Error, Equatable, Sendable {
@@ -68,6 +69,18 @@ struct FileStore: FileStoring, @unchecked Sendable {
   func deleteIfExists(at url: URL) throws {
     guard fileManager.fileExists(atPath: url.path) else { return }
     try fileManager.removeItem(at: url)
+  }
+
+  func clearAllEvidence() throws {
+    let directory = try evidenceDirectory()
+    let contents = try fileManager.contentsOfDirectory(
+      at: directory,
+      includingPropertiesForKeys: nil,
+      options: [.skipsHiddenFiles]
+    )
+    for url in contents {
+      try fileManager.removeItem(at: url)
+    }
   }
 
   func fileExists(at url: URL) -> Bool {

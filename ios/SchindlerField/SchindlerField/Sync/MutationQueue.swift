@@ -8,13 +8,14 @@ enum MutationQueueError: Error, Equatable {
 
 @MainActor
 final class MutationQueue {
-  var maxBatchSize = 100
+  /// Push one mutation at a time so `base_revision` tracks the latest server revision.
+  var maxBatchSize = 1
 
   private let client: any APIRequesting
   private let context: ModelContext
   private let decoder = JSONDecoder.mobile
 
-  init(client: any APIRequesting, context: ModelContext, maxBatchSize: Int = 100) {
+  init(client: any APIRequesting, context: ModelContext, maxBatchSize: Int = 1) {
     self.client = client
     self.context = context
     self.maxBatchSize = maxBatchSize
@@ -34,6 +35,7 @@ final class MutationQueue {
       }
       try context.save()
 
+      // Build DTOs with the *current* order revision so prior acks in this drain are visible.
       let body = MobileDTO.PushRequest(mutations: try batch.map(makeDTO))
       let response: MobileDTO.PushResponse
       do {
@@ -46,7 +48,6 @@ final class MutationQueue {
           authenticated: true
         )
       } catch {
-        // Keep queue recoverable: never drop without ack.
         for mutation in batch {
           mutation.state = LocalMutationState.failed.rawValue
         }
@@ -96,10 +97,14 @@ final class MutationQueue {
       throw MutationQueueError.encodingFailed
     }
     let payload = try decoder.decode([String: JSONValue].self, from: data)
+    let order = try resolveOrder(for: mutation)
+    // Prefer the latest known server revision so sequential drain stays merge-safe.
+    let baseRevision = order.map { max(mutation.baseRevision, $0.serverRevision) } ?? mutation.baseRevision
+    mutation.baseRevision = baseRevision
     return MobileDTO.Mutation(
       mutationId: mutation.mutationId,
       workOrderId: mutation.workOrderId,
-      baseRevision: mutation.baseRevision,
+      baseRevision: baseRevision,
       type: mutation.type,
       occurredAt: mutation.occurredAt,
       payload: payload

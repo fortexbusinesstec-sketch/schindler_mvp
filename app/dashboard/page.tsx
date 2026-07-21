@@ -26,19 +26,80 @@ interface EquipmentCounts {
 
 async function getDashboardData() {
   try {
-    // Contar órdenes activas
-    const activeOrdersResult = await db.execute({
-      sql: `
-        SELECT 
-          work_order_type,
-          status,
-          COUNT(*) as count
-        FROM work_orders 
-        WHERE status IN ('pending', 'assigned', 'in_progress')
-        GROUP BY work_order_type, status
-      `,
-      args: []
-    })
+    const [
+      activeOrdersResult,
+      equipmentResult,
+      equipmentAveriaResult,
+      recentEmergenciesResult,
+      criticalComponentsResult
+    ] = await Promise.all([
+      db.execute({
+        sql: `
+          SELECT 
+            work_order_type,
+            status,
+            COUNT(*) as count
+          FROM work_orders 
+          WHERE status IN ('pending', 'assigned', 'in_progress')
+          GROUP BY work_order_type, status
+        `,
+        args: []
+      }),
+      db.execute({
+        sql: 'SELECT COUNT(*) as count FROM equipment',
+        args: []
+      }),
+      db.execute({
+        sql: "SELECT COUNT(DISTINCT equipment_id) as count FROM equipment_components WHERE current_status IN ('WORN', 'CRITICAL')",
+        args: []
+      }),
+      db.execute({
+        sql: `
+          SELECT 
+            wo.id,
+            wo.work_order_type,
+            c.name as client_name,
+            cc.name as cost_center_name,
+            e.code_sap_equipment as equipment_code,
+            u.full_name as technician_name,
+            wo.started_at,
+            wo.status
+          FROM work_orders wo
+          LEFT JOIN client c ON wo.client_id = c.id
+          LEFT JOIN cost_center cc ON wo.cost_center_id = cc.id
+          LEFT JOIN equipment e ON wo.equipment_id = e.id
+          LEFT JOIN users u ON wo.assigned_technician_id = u.id
+          WHERE wo.work_order_type = 'EMERGENCY'
+          ORDER BY wo.id DESC
+          LIMIT 5
+        `,
+        args: []
+      }),
+      db.execute({
+        sql: `
+          SELECT 
+            c.id,
+            c.name,
+            e.code_sap_equipment as equipment_code,
+            ec.current_status,
+            cc.name as cost_center_name
+          FROM equipment_components ec
+          JOIN components c ON ec.component_id = c.id
+          JOIN equipment e ON ec.equipment_id = e.id
+          JOIN cost_center cc ON e.cost_center_id = cc.id
+          WHERE ec.current_status IN ('WORN', 'CRITICAL')
+            AND c.is_active = 1
+          ORDER BY 
+            CASE ec.current_status 
+              WHEN 'CRITICAL' THEN 1 
+              WHEN 'WORN' THEN 2 
+              ELSE 3 
+            END
+          LIMIT 10
+        `,
+        args: []
+      })
+    ])
 
     const orderCounts: OrderCounts = {
       total: 0,
@@ -64,47 +125,12 @@ async function getDashboardData() {
       else if (row.status === 'in_progress') orderCounts.inProgress += count
     })
 
-    // Contar equipos por estado
-    const equipmentResult = await db.execute({
-      sql: 'SELECT COUNT(*) as count FROM equipment',
-      args: []
-    })
-    
-    const equipmentAveriaResult = await db.execute({
-      sql: "SELECT COUNT(DISTINCT equipment_id) as count FROM equipment_components WHERE current_status IN ('WORN', 'CRITICAL')",
-      args: []
-    })
-
     const equipmentCounts = {
       total: Number(equipmentResult.rows[0]?.count || 0),
       operativos: Number(equipmentResult.rows[0]?.count || 0) - Number(equipmentAveriaResult.rows[0]?.count || 0),
       averia: Number(equipmentAveriaResult.rows[0]?.count || 0),
       fueraServicio: 0
     }
-
-    // Últimas 5 emergencias
-    const recentEmergenciesResult = await db.execute({
-      sql: `
-        SELECT 
-          wo.id,
-          wo.work_order_type,
-          c.name as client_name,
-          cc.name as cost_center_name,
-          e.code_sap_equipment as equipment_code,
-          u.full_name as technician_name,
-          wo.started_at,
-          wo.status
-        FROM work_orders wo
-        LEFT JOIN client c ON wo.client_id = c.id
-        LEFT JOIN cost_center cc ON wo.cost_center_id = cc.id
-        LEFT JOIN equipment e ON wo.equipment_id = e.id
-        LEFT JOIN users u ON wo.assigned_technician_id = u.id
-        WHERE wo.work_order_type = 'EMERGENCY'
-        ORDER BY wo.id DESC
-        LIMIT 5
-      `,
-      args: []
-    })
 
     const recentEmergencies = recentEmergenciesResult.rows.map((row: any) => ({
       id: row.id?.toString() || '',
@@ -115,32 +141,6 @@ async function getDashboardData() {
       started_at: row.started_at?.toString() || '',
       status: row.status?.toString() || 'pending'
     }))
-
-    // Componentes críticos
-    const criticalComponentsResult = await db.execute({
-      sql: `
-        SELECT 
-          c.id,
-          c.name,
-          e.code_sap_equipment as equipment_code,
-          ec.current_status,
-          cc.name as cost_center_name
-        FROM equipment_components ec
-        JOIN components c ON ec.component_id = c.id
-        JOIN equipment e ON ec.equipment_id = e.id
-        JOIN cost_center cc ON e.cost_center_id = cc.id
-        WHERE ec.current_status IN ('WORN', 'CRITICAL')
-          AND c.is_active = 1
-        ORDER BY 
-          CASE ec.current_status 
-            WHEN 'CRITICAL' THEN 1 
-            WHEN 'WORN' THEN 2 
-            ELSE 3 
-          END
-        LIMIT 10
-      `,
-      args: []
-    })
 
     const criticalComponents = criticalComponentsResult.rows.map((row: any) => ({
       id: row.id?.toString() || '',

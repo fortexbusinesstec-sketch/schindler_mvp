@@ -65,11 +65,12 @@ final class UploadPipeline {
     self.executionStore = executionStore ?? ExecutionStore(context: context)
   }
 
+  /// Persists the photo locally first. Syncs when online; stays queued offline.
   @discardableResult
   func uploadPhoto(
     order: LocalWorkOrder,
     taskId: String?,
-    category: String,
+    category: String?,
     imageData: Data,
     sourceContentType: String = "image/jpeg"
   ) async throws -> LocalUpload {
@@ -80,7 +81,7 @@ final class UploadPipeline {
       workOrderId: order.id,
       taskId: taskId
     )
-    return try await runUpload(
+    return try await enqueueLocalUpload(
       order: order,
       taskId: taskId,
       category: category,
@@ -92,6 +93,7 @@ final class UploadPipeline {
     )
   }
 
+  /// Persists the signature locally first. Syncs when online; stays queued offline.
   @discardableResult
   func uploadSignature(
     order: LocalWorkOrder,
@@ -117,7 +119,7 @@ final class UploadPipeline {
       throw error
     }
 
-    return try await runUpload(
+    return try await enqueueLocalUpload(
       order: order,
       taskId: nil,
       category: nil,
@@ -137,7 +139,7 @@ final class UploadPipeline {
     }
   }
 
-  private func runUpload(
+  private func enqueueLocalUpload(
     order: LocalWorkOrder,
     taskId: String?,
     category: String?,
@@ -149,19 +151,10 @@ final class UploadPipeline {
   ) async throws -> LocalUpload {
     let data = try Data(contentsOf: fileURL)
     let checksum = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-
-    let prepared = try await prepareUpload(
-      workOrderId: order.id,
-      taskId: taskId,
-      category: category,
-      kind: kind,
-      contentType: contentType,
-      fileSize: data.count,
-      checksum: checksum
-    )
+    let localId = "local-\(UUID().uuidString.lowercased())"
 
     let local = LocalUpload(
-      uploadId: prepared.uploadId,
+      uploadId: localId,
       workOrderId: order.id,
       taskId: taskId,
       kind: kind,
@@ -169,7 +162,7 @@ final class UploadPipeline {
       contentType: contentType,
       fileSize: data.count,
       checksum: checksum,
-      state: LocalUploadState.prepared.rawValue,
+      state: LocalUploadState.pendingPrepare.rawValue,
       category: category,
       signerName: signerName,
       signerTitle: signerTitle,
@@ -178,8 +171,16 @@ final class UploadPipeline {
     context.insert(local)
     try context.save()
 
-    try await putBinary(prepared: prepared, data: data, upload: local)
-    try await confirmAndFinalize(upload: local, order: order, fileURL: fileURL)
+    do {
+      try await resumeUpload(local)
+    } catch let error as APIError {
+      if case .transport = error {
+        // Offline: keep pendingPrepare / failed for flushPendingUploads.
+        return local
+      }
+      throw error
+    }
+
     return local
   }
 
@@ -195,6 +196,10 @@ final class UploadPipeline {
 
     if upload.state == LocalUploadState.uploaded.rawValue {
       try await confirmAndFinalize(upload: upload, order: order, fileURL: fileURL)
+      return
+    }
+
+    if upload.state == LocalUploadState.confirmed.rawValue {
       return
     }
 

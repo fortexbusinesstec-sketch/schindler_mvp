@@ -17,6 +17,7 @@ export type ParsedMutationPayload =
   | { type: 'START_ORDER'; value: StartOrderPayload }
   | { type: 'SAVE_RESPONSE'; value: SaveResponsePayload }
   | { type: 'ADD_MATERIAL'; value: AddMaterialPayload }
+  | { type: 'UPDATE_MATERIAL'; value: UpdateMaterialPayload }
   | { type: 'REMOVE_MATERIAL'; value: RemoveMaterialPayload }
   | { type: 'REGISTER_ATTACHMENT'; value: RegisterAttachmentPayload }
   | { type: 'SAVE_SIGNATURE'; value: SaveSignaturePayload }
@@ -51,6 +52,7 @@ type StartOrderPayload =
   | { location_justification: string }
 type SaveResponsePayload = { task_id: string; response: unknown; notes: string | null; task_template_version: number }
 type AddMaterialPayload = {
+  material_id: string | null
   component_id: string | null
   sap_part_code: string | null
   action_type: string | null
@@ -58,6 +60,16 @@ type AddMaterialPayload = {
   quantity: number
   unit: string | null
   observation: string | null
+}
+type UpdateMaterialPayload = {
+  material_id: string
+  description: string
+  quantity: number
+  unit: string | null
+  observation: string | null
+  component_id: string | null
+  sap_part_code: string | null
+  action_type: string | null
 }
 type RemoveMaterialPayload = { material_id: string }
 type RegisterAttachmentPayload = { attachment_id: string; task_id: string | null; category: string | null }
@@ -67,6 +79,7 @@ type PayloadByType = {
   START_ORDER: StartOrderPayload
   SAVE_RESPONSE: SaveResponsePayload
   ADD_MATERIAL: AddMaterialPayload
+  UPDATE_MATERIAL: UpdateMaterialPayload
   REMOVE_MATERIAL: RemoveMaterialPayload
   REGISTER_ATTACHMENT: RegisterAttachmentPayload
   SAVE_SIGNATURE: SaveSignaturePayload
@@ -82,6 +95,8 @@ export function parseMutationPayload(mutation: MobileMutation): ParsedMutationPa
       return { type: mutation.type, value: saveResponsePayload(payload) }
     case 'ADD_MATERIAL':
       return { type: mutation.type, value: addMaterialPayload(payload) }
+    case 'UPDATE_MATERIAL':
+      return { type: mutation.type, value: updateMaterialPayload(payload) }
     case 'REMOVE_MATERIAL':
       return { type: mutation.type, value: removeMaterialPayload(payload) }
     case 'REGISTER_ATTACHMENT':
@@ -97,6 +112,7 @@ export const handlers: Record<MutationType, MutationHandler> = {
   START_ORDER: handleStartOrder,
   SAVE_RESPONSE: handleSaveResponse,
   ADD_MATERIAL: handleAddMaterial,
+  UPDATE_MATERIAL: handleUpdateMaterial,
   REMOVE_MATERIAL: handleRemoveMaterial,
   REGISTER_ATTACHMENT: handleRegisterAttachment,
   SAVE_SIGNATURE: handleSaveSignature,
@@ -115,7 +131,11 @@ export function targetForPayload(
     case 'SAVE_RESPONSE':
       return { kind: 'task', id: payload.value.task_id }
     case 'ADD_MATERIAL':
-      return { kind: 'material', id: scopedEntityId('material', userId, workOrderId, mutationId) }
+      return {
+        kind: 'material',
+        id: payload.value.material_id ?? scopedEntityId('material', userId, workOrderId, mutationId),
+      }
+    case 'UPDATE_MATERIAL':
     case 'REMOVE_MATERIAL':
       return { kind: 'material', id: payload.value.material_id }
     default:
@@ -173,16 +193,64 @@ async function handleSaveResponse(context: HandlerContext): Promise<HandlerWrite
 
 async function handleAddMaterial(context: HandlerContext): Promise<HandlerWrite> {
   const payload = valueFor(context, 'ADD_MATERIAL')
+  const materialId =
+    payload.material_id ?? scopedEntityId('material', context.userId, context.order.id, context.mutation.mutation_id)
+
+  if (payload.material_id) {
+    const existing = (await context.transaction.execute({
+      sql: 'SELECT id FROM work_order_materials WHERE id = ?',
+      args: [payload.material_id],
+    })).rows[0]
+    if (existing) throw new RejectedMutationError('Material id already exists')
+  }
+
   return {
     operation: 'ADD_MATERIAL',
-    payload,
+    payload: { ...payload, material_id: materialId },
     statements: [{
       sql: `INSERT INTO work_order_materials (
               id, work_order_id, component_id, sap_part_code, action_type, description, quantity, unit, observation
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
-        scopedEntityId('material', context.userId, context.order.id, context.mutation.mutation_id), context.order.id, payload.component_id, payload.sap_part_code, payload.action_type,
-        payload.description, payload.quantity, payload.unit, payload.observation,
+        materialId,
+        context.order.id,
+        payload.component_id,
+        payload.sap_part_code,
+        payload.action_type,
+        payload.description,
+        payload.quantity,
+        payload.unit,
+        payload.observation,
+      ],
+    }],
+  }
+}
+
+async function handleUpdateMaterial(context: HandlerContext): Promise<HandlerWrite> {
+  const payload = valueFor(context, 'UPDATE_MATERIAL')
+  const material = (await context.transaction.execute({
+    sql: 'SELECT id FROM work_order_materials WHERE id = ? AND work_order_id = ?',
+    args: [payload.material_id, context.order.id],
+  })).rows[0]
+  if (!material) throw new RejectedMutationError('Material does not belong to this work order')
+  return {
+    operation: 'UPDATE_MATERIAL',
+    payload,
+    statements: [{
+      sql: `UPDATE work_order_materials
+            SET description = ?, quantity = ?, unit = ?, observation = ?,
+                component_id = ?, sap_part_code = ?, action_type = ?
+            WHERE id = ? AND work_order_id = ?`,
+      args: [
+        payload.description,
+        payload.quantity,
+        payload.unit,
+        payload.observation,
+        payload.component_id,
+        payload.sap_part_code,
+        payload.action_type,
+        payload.material_id,
+        context.order.id,
       ],
     }],
   }
@@ -353,9 +421,11 @@ function saveResponsePayload(payload: Record<string, unknown>): SaveResponsePayl
 }
 
 function addMaterialPayload(payload: Record<string, unknown>): AddMaterialPayload {
-  const quantity = finiteNumber(payload.quantity, 'quantity')
+  // Note-style annotations may omit quantity; default to 1 for field technicians.
+  const quantity = optionalFiniteNumber(payload.quantity, 'quantity') ?? 1
   if (quantity <= 0) throw rejected('quantity must be greater than zero')
   return {
+    material_id: optionalString(payload.material_id, 'material_id'),
     component_id: optionalString(payload.component_id, 'component_id'),
     sap_part_code: optionalString(payload.sap_part_code, 'sap_part_code'),
     action_type: optionalString(payload.action_type, 'action_type'),
@@ -363,6 +433,21 @@ function addMaterialPayload(payload: Record<string, unknown>): AddMaterialPayloa
     quantity,
     unit: optionalString(payload.unit, 'unit'),
     observation: optionalString(payload.observation, 'observation'),
+  }
+}
+
+function updateMaterialPayload(payload: Record<string, unknown>): UpdateMaterialPayload {
+  const quantity = optionalFiniteNumber(payload.quantity, 'quantity') ?? 1
+  if (quantity <= 0) throw rejected('quantity must be greater than zero')
+  return {
+    material_id: nonEmptyString(payload.material_id, 'material_id'),
+    description: nonEmptyString(payload.description, 'description'),
+    quantity,
+    unit: optionalString(payload.unit, 'unit'),
+    observation: optionalString(payload.observation, 'observation'),
+    component_id: optionalString(payload.component_id, 'component_id'),
+    sap_part_code: optionalString(payload.sap_part_code, 'sap_part_code'),
+    action_type: optionalString(payload.action_type, 'action_type'),
   }
 }
 

@@ -2,6 +2,7 @@ export type MutationType =
   | 'START_ORDER'
   | 'SAVE_RESPONSE'
   | 'ADD_MATERIAL'
+  | 'UPDATE_MATERIAL'
   | 'REMOVE_MATERIAL'
   | 'REGISTER_ATTACHMENT'
   | 'SAVE_SIGNATURE'

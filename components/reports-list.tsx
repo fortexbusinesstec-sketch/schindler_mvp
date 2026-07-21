@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
+import { ReportViewerModal } from '@/components/reports/report-viewer-modal';
 
 interface WorkOrder {
   id: string;
@@ -51,6 +52,8 @@ export default function ReportsList({ workOrders: initial }: { workOrders: WorkO
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reportTitle, setReportTitle] = useState('');
   const [reportNotes, setReportNotes] = useState('');
+  const [viewerOrderId, setViewerOrderId] = useState<string | null>(null);
+  const [isViewerOpen, setIsViewerOpen] = useState(false);
 
   useEffect(() => {
     fetchReports();
@@ -171,26 +174,18 @@ export default function ReportsList({ workOrders: initial }: { workOrders: WorkO
                       {wo.completed_at ? new Date(wo.completed_at).toLocaleDateString('es-UV', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'}
                     </TableCell>
                     <TableCell className="text-right">
-                      {hasExistingReport(wo.id) ? (
-                        <Button variant="ghost" size="sm" className="hover:bg-slate-100" disabled>
-                          Informe creado
-                        </Button>
-                      ) : (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="hover:bg-green-50"
-                          onClick={() => {
-                            setSelectedWO(wo);
-                            setReportTitle(`Informe ${wo.work_order_type === 'EMERGENCY' ? 'Emergencia' : 'Correctiva'} - ${wo.client_name}`);
-                            setReportNotes('');
-                            setReportModalOpen(true);
-                          }}
-                        >
-                          <Plus className="h-4 w-4 mr-1" />
-                          Crear Informe
-                        </Button>
-                      )}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="bg-red-50 hover:bg-red-100 text-red-700 border-red-200 gap-1.5"
+                        onClick={() => {
+                          setViewerOrderId(wo.id);
+                          setIsViewerOpen(true);
+                        }}
+                      >
+                        <FileText className="h-4 w-4 text-red-600" />
+                        Ver / Generar Informe A4 (PDF)
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -231,6 +226,12 @@ export default function ReportsList({ workOrders: initial }: { workOrders: WorkO
           </div>
         </DialogContent>
       </Dialog>
+
+      <ReportViewerModal
+        workOrderId={viewerOrderId}
+        isOpen={isViewerOpen}
+        onClose={() => setIsViewerOpen(false)}
+      />
     </>
   );
 }

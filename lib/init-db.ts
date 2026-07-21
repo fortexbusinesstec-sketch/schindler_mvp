@@ -1,5 +1,6 @@
 import db from './db';
 import { runMobileV1Migration } from './db/mobile-v1-schema';
+import { runAiConfigMigration } from './db/ai-config-schema';
 
 export async function initializeDatabase() {
   try {
@@ -238,7 +239,7 @@ export async function initializeDatabase() {
         admin_signature_url TEXT,
         report_header TEXT,
         report_footer TEXT,
-        disclaimer_text TEXT
+        updated_at TEXT DEFAULT (datetime('now'))
       )
     `);
 
@@ -255,6 +256,7 @@ export async function initializeDatabase() {
     `);
 
     await runMobileV1Migration(db);
+    await runAiConfigMigration(db);
 
     console.log('Database initialized successfully');
   } catch (error) {

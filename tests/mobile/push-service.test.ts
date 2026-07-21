@@ -372,13 +372,45 @@ describe('mobile push synchronization', () => {
     const results = await pushMutations({
       userId: 'technician-1', deviceId: 'device-1', mutations: [
         mutation('ADD_MATERIAL', { material_id: 'attacker-id', description: 'First', quantity: 1 }),
-        mutation('ADD_MATERIAL', { material_id: 'attacker-id', description: 'Collision', quantity: 1 }, { mutation_id: id('e') }),
-        mutation('START_ORDER', { latitude: 1, longitude: 2 }, { mutation_id: id('f'), base_revision: 3 }),
+        mutation('ADD_MATERIAL', { material_id: 'attacker-id', description: 'Collision', quantity: 1 }, { mutation_id: id('e'), base_revision: 2 }),
+        mutation('START_ORDER', { latitude: 1, longitude: 2 }, { mutation_id: id('f'), base_revision: 2 }),
       ],
     }, { client })
 
-    expect(results.map((result) => result.status)).toEqual(['applied', 'applied', 'applied'])
-    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_materials')).toBe(2)
+    expect(results.map((result) => result.status)).toEqual(['applied', 'rejected', 'applied'])
+    expect(results[1]?.message).toMatch(/Material id already exists/i)
+    expect(await scalar(client, 'SELECT COUNT(*) AS count FROM work_order_materials')).toBe(1)
+  })
+
+  it('updates and removes field material notes', async () => {
+    client = await createPushDatabase()
+    await insertOrder(client, 'order-1')
+
+    const created = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [
+        mutation('ADD_MATERIAL', { material_id: 'note-1', description: 'Cable 3m' }),
+      ],
+    }, { client })
+    expect(created[0]?.status).toBe('applied')
+    expect(await row(client, 'SELECT description, quantity FROM work_order_materials WHERE id = ?', ['note-1']))
+      .toMatchObject({ description: 'Cable 3m', quantity: 1 })
+
+    const updated = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [
+        mutation('UPDATE_MATERIAL', { material_id: 'note-1', description: 'Cable 5m' }, { mutation_id: id('u1'), base_revision: 2 }),
+      ],
+    }, { client })
+    expect(updated[0]?.status).toBe('applied')
+    expect(await row(client, 'SELECT description, quantity FROM work_order_materials WHERE id = ?', ['note-1']))
+      .toMatchObject({ description: 'Cable 5m', quantity: 1 })
+
+    const removed = await pushMutations({
+      userId: 'technician-1', deviceId: 'device-1', mutations: [
+        mutation('REMOVE_MATERIAL', { material_id: 'note-1' }, { mutation_id: id('r1'), base_revision: 3 }),
+      ],
+    }, { client })
+    expect(removed[0]?.status).toBe('applied')
+    expect(await row(client, 'SELECT id FROM work_order_materials WHERE id = ?', ['note-1'])).toBeUndefined()
   })
 
   it('serializes distinct local clients through the database and preserves both revisions', async () => {

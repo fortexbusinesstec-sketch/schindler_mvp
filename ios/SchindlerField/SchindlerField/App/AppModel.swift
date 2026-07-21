@@ -92,14 +92,13 @@ final class AppModel {
       didBootstrapSessionPull = false
       syncStatus = .idle
       pendingCount = 0
-      try? repository.resetLocalStore()
-      UserDefaults.standard.removeObject(forKey: Self.lastTechnicianDefaultsKey)
+      clearLocalSessionData()
       return
     }
 
     let lastTechnicianId = UserDefaults.standard.string(forKey: Self.lastTechnicianDefaultsKey)
     if lastTechnicianId != session.technicianId {
-      try? repository.resetLocalStore()
+      clearLocalSessionData()
       UserDefaults.standard.set(session.technicianId, forKey: Self.lastTechnicianDefaultsKey)
       didBootstrapSessionPull = false
     }
@@ -127,11 +126,17 @@ final class AppModel {
     } catch {
       // AuthService clears local session even on network failure.
     }
-    try? repository.resetLocalStore()
-    UserDefaults.standard.removeObject(forKey: Self.lastTechnicianDefaultsKey)
+    clearLocalSessionData()
     didBootstrapSessionPull = false
     pendingCount = 0
     syncStatus = .idle
+  }
+
+  /// Clears SwiftData OT/sync state and on-disk evidence files (photos/signatures).
+  private func clearLocalSessionData() {
+    try? repository.resetLocalStore()
+    try? FileStore().clearAllEvidence()
+    UserDefaults.standard.removeObject(forKey: Self.lastTechnicianDefaultsKey)
   }
 
   func refreshPendingCount() {

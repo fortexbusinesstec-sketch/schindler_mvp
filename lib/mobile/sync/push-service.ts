@@ -357,7 +357,15 @@ async function wasPreviouslyAssigned(transaction: Transaction, workOrderId: stri
 
 function canMergeStaleMutation(mutation: MobileMutation, order: OrderSnapshot): boolean {
   return (order.status === 'assigned' || order.status === 'in_progress') &&
-    (mutation.type === 'SAVE_RESPONSE' || mutation.type === 'ADD_MATERIAL' || mutation.type === 'REMOVE_MATERIAL')
+    (
+      mutation.type === 'SAVE_RESPONSE' ||
+      mutation.type === 'ADD_MATERIAL' ||
+      mutation.type === 'UPDATE_MATERIAL' ||
+      mutation.type === 'REMOVE_MATERIAL' ||
+      mutation.type === 'REGISTER_ATTACHMENT' ||
+      mutation.type === 'SAVE_SIGNATURE' ||
+      mutation.type === 'COMPLETE_ORDER'
+    )
 }
 
 function validOccurredAt(value: string): void {
@@ -407,7 +415,10 @@ function targetFromLog(operation: unknown, value: unknown): MutationTarget | nul
       }
     }
     if (operation === 'SAVE_RESPONSE' && typeof payload.task_id === 'string') return { kind: 'task', id: payload.task_id }
-    if ((operation === 'ADD_MATERIAL' || operation === 'REMOVE_MATERIAL') && typeof payload.material_id === 'string') {
+    if (
+      (operation === 'ADD_MATERIAL' || operation === 'UPDATE_MATERIAL' || operation === 'REMOVE_MATERIAL') &&
+      typeof payload.material_id === 'string'
+    ) {
       return { kind: 'material', id: payload.material_id }
     }
     return null

@@ -14,6 +14,8 @@ import {
   FileText,
   Wrench,
   Settings,
+  AlertTriangle,
+  Sparkles,
 } from "lucide-react"
 
 import {
@@ -52,6 +54,7 @@ export function AppSidebar() {
             alt="Schindler"
             width={140}
             height={40}
+            style={{ width: "auto", height: "auto" }}
             className="group-data-[collapsible=icon]:hidden"
             priority
           />
@@ -139,6 +142,26 @@ export function AppSidebar() {
                 >
                   <Box />
                   <span>Componentes</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={pathname === "/admin/conflicts"}
+                  onClick={() => navigate("/admin/conflicts")}
+                  tooltip="Conflictos Móviles"
+                >
+                  <AlertTriangle className="text-amber-500" />
+                  <span>Conflictos Móviles</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={pathname === "/admin/ai-config"}
+                  onClick={() => navigate("/admin/ai-config")}
+                  tooltip="Configuración IA"
+                >
+                  <Sparkles className="text-purple-500" />
+                  <span>Configuración IA</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
               <SidebarMenuItem>

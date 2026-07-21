@@ -9,7 +9,7 @@ async function getCompanyProfile() {
   });
 
   if (result.rows.length === 0) return null;
-  return result.rows[0] as any;
+  return JSON.parse(JSON.stringify(result.rows[0]));
 }
 
 export default async function CompanyPage() {

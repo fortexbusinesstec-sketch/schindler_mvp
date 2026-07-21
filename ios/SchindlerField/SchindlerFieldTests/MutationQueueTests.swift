@@ -74,9 +74,13 @@ struct MutationQueueTests {
     )
     let materialPayload = try decodePayload(materialMutation.payloadJSON)
     #expect(materialMutation.type == "ADD_MATERIAL")
-    #expect(materialPayload["component_id"] == .string("comp1"))
-    #expect(materialPayload["quantity"] == .number(2.5))
     #expect(materialPayload["description"] == .string("Cable"))
+    #expect(materialPayload["quantity"] == .number(2.5))
+    if case let .string(materialId)? = materialPayload["material_id"] {
+      #expect(!materialId.isEmpty)
+    } else {
+      Issue.record("material_id missing from ADD_MATERIAL payload")
+    }
   }
 
   @Test func drainAcksAppliedAndDuplicateKeepingSameMutationIdOnRetry() async throws {
@@ -246,7 +250,7 @@ struct MutationQueueTests {
 
     #expect(http.pushCallCount == 3)
     #expect(http.pushBatchSizes == [2, 2, 1])
-    #expect(MutationQueue(client: http, context: context).maxBatchSize == 100)
+    #expect(MutationQueue(client: http, context: context).maxBatchSize == 1)
   }
 }
 

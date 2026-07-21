@@ -23,7 +23,7 @@ struct ExecutionValidator: Sendable {
     }
 
     for task in order.tasks where task.required {
-      let response = order.responses.first(where: { $0.workOrderTaskId == task.id })
+      let response = latestResponse(for: task.id, on: order)
       if !hasValidResponse(response) {
         issues.append(
           ExecutionValidationIssue(
@@ -70,6 +70,13 @@ struct ExecutionValidator: Sendable {
     return issues
   }
 
+  private func latestResponse(for taskId: String, on order: LocalWorkOrder) -> LocalResponse? {
+    order.responses
+      .filter { $0.workOrderTaskId == taskId }
+      .sorted { ($0.completedAt) > ($1.completedAt) }
+      .first
+  }
+
   private func hasValidResponse(_ response: LocalResponse?) -> Bool {
     guard let response else { return false }
     let trimmed = response.responseJSON.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -83,6 +90,14 @@ struct ExecutionValidator: Sendable {
   }
 
   private func hasSignatureAndName(on order: LocalWorkOrder) -> Bool {
+    // Local pending signature (offline) with signer name is enough to finalize locally.
+    if let upload = order.uploads.first(where: { $0.kind.lowercased() == "signature" }),
+       let name = upload.signerName?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !name.isEmpty
+    {
+      return true
+    }
+
     let hasSignatureUpload = order.uploads.contains(where: { $0.kind.lowercased() == "signature" })
       || order.attachments.contains(where: {
         ($0.category ?? "").uppercased().contains("SIGNATURE")
@@ -102,6 +117,11 @@ struct ExecutionValidator: Sendable {
   }
 
   private func hasStartLocation(on order: LocalWorkOrder) -> Bool {
+    // Already started on server / pulled as in_progress.
+    if order.status == "in_progress" || order.status == "completed" {
+      return true
+    }
+
     for mutation in order.pendingMutations where mutation.type == "START_ORDER" {
       guard let payload = decodePayload(mutation.payloadJSON) else { continue }
       if case let .string(text)? = payload["location_justification"],

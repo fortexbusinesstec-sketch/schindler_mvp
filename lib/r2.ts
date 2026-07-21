@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
 let r2Client: S3Client | undefined
@@ -84,6 +84,19 @@ export const r2UploadStorage: R2UploadStorage = {
     return new URL(key, `${configuration().publicUrl.replace(/\/$/, '')}/`).toString()
   },
 }
+
+export async function getPresignedGetUrl(key: string, expiresInSeconds: number = 3600): Promise<string> {
+  try {
+    const command = new GetObjectCommand({
+      Bucket: requiredBucket(),
+      Key: key,
+    })
+    return await getSignedUrl(client(), command, { expiresIn: expiresInSeconds })
+  } catch {
+    return r2UploadStorage.publicUrl(key)
+  }
+}
+
 
 export function generateFileKey(workOrderId: string, filename: string): string {
   const timestamp = Date.now();

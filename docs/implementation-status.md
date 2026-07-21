@@ -4,12 +4,14 @@
 
 ## Reanudación rápida
 
-- Rama activa: `cursor/schindler-field-ios` (worktree Schindler Field iOS).
-- **Plan 2 (iOS) completo** — Tasks 0–12.
+- Rama activa: `main`.
+- **Plan 1 (Backend Móvil) completo**
+- **Plan 2 (iOS App Nativa) completo**
+- **Plan 3 (Admin Mobile Operations) completo** — Editor de plantillas, cola de conflictos y visor de reporte de ejecución móvil integrados.
+- **Plan 4 (Generador de Informes Ejecutivos A4/PDF & Refinamiento IA) completo** — Maquetado A4 en `@react-pdf/renderer` para OTs Correctivas y de Emergencia, refinamiento IA con DeepSeek V3/R1 y GPT-4o, y panel de configuración en `/admin/ai-config`.
 - Especificación: `docs/superpowers/specs/2026-07-20-schindler-field-ios-design.md`
 - Plan iOS: `docs/superpowers/plans/2026-07-20-schindler-field-ios.md`
 - App: `ios/SchindlerField/` — ver `ios/SchindlerField/README.md`
-- Siguiente programa: Plan 3 — admin plantillas / conflictos / informe (`2026-07-20-schindler-admin-mobile-operations.md`).
 
 ## Decisiones aprobadas
 
@@ -67,7 +69,7 @@ Documentado en `ios/SchindlerField/README.md`:
 
 ## Próxima acción
 
-Iniciar Plan 3 (admin mobile operations): plantillas, cola de conflictos e informe — o smoke manual iOS contra API de desarrollo si el entorno Turso está autorizado.
+smoke testing manual end-to-end de la App iOS contra el Backend/API en entorno de desarrollo.
 
 ## Regla de actualización
 
