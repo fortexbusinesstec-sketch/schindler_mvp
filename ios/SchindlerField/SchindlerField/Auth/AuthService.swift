@@ -58,7 +58,7 @@ final class AuthService {
   }
 
   @discardableResult
-  func refreshIfNeeded() async throws -> String? {
+  func refreshIfNeeded(force: Bool = false) async throws -> String? {
     guard let session = try keychain.loadSession() else {
       currentSession = nil
       return nil
@@ -66,7 +66,7 @@ final class AuthService {
     currentSession = session
 
     let refreshThreshold = Date().addingTimeInterval(60)
-    if session.accessExpiresAt >= refreshThreshold {
+    if !force, session.accessExpiresAt >= refreshThreshold {
       return session.accessToken
     }
 

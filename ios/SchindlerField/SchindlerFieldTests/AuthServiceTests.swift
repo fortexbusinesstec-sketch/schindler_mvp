@@ -102,11 +102,17 @@ struct AuthServiceTests {
 final class FakeAPIClient: APIRequesting, @unchecked Sendable {
   private var loginTokens: MobileDTO.AuthTokens?
   private var refreshTokens: MobileDTO.AuthTokens?
+  private var pullResponse: MobileDTO.PullResponse?
   private(set) var loginCallCount = 0
   private(set) var refreshCallCount = 0
   private(set) var logoutCallCount = 0
+  private(set) var pullCallCount = 0
   private(set) var lastLoginEmail: String?
   private(set) var lastRefreshToken: String?
+  private(set) var lastPullCursor: String?
+  var pullUnauthorizedBeforeSuccess = false
+  var pullTransportError = false
+  private var didEmitPullUnauthorized = false
 
   func stubLogin(_ tokens: MobileDTO.AuthTokens) {
     loginTokens = tokens
@@ -114,6 +120,10 @@ final class FakeAPIClient: APIRequesting, @unchecked Sendable {
 
   func stubRefresh(_ tokens: MobileDTO.AuthTokens) {
     refreshTokens = tokens
+  }
+
+  func stubPull(_ response: MobileDTO.PullResponse) {
+    pullResponse = response
   }
 
   func request<T: Decodable & Sendable>(
@@ -144,6 +154,22 @@ final class FakeAPIClient: APIRequesting, @unchecked Sendable {
       }
       guard let tokens = refreshTokens else { throw APIError.invalidResponse }
       return try cast(tokens, to: type)
+    }
+    if normalized.hasSuffix("sync/pull") {
+      guard authenticated else {
+        throw APIError.unauthorized(code: "missing_token", message: "Access token required")
+      }
+      pullCallCount += 1
+      lastPullCursor = queryItems.first(where: { $0.name == "cursor" })?.value
+      if pullTransportError {
+        throw APIError.transport("offline")
+      }
+      if pullUnauthorizedBeforeSuccess, !didEmitPullUnauthorized {
+        didEmitPullUnauthorized = true
+        throw APIError.unauthorized(code: "token_expired", message: "Access token expired")
+      }
+      guard let pull = pullResponse else { throw APIError.invalidResponse }
+      return try cast(pull, to: type)
     }
     throw APIError.invalidResponse
   }
