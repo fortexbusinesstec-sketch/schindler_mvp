@@ -25,10 +25,12 @@ interface Order {
   status: string;
   visit_date_time: string | null;
   emergency_type: string | null;
+  action_type: string;
   client_name: string;
   cost_center_name: string;
   equipment_code: string;
   equipment_type: string;
+  component_name: string;
 }
 
 interface TechnicianOrdersClientProps {
@@ -231,6 +233,14 @@ export function TechnicianOrdersClient({ orders, technicianName }: TechnicianOrd
                         <div>
                           <p className="text-sm font-medium text-slate-900">{order.equipment_code}</p>
                           <p className="text-xs text-slate-500">{order.equipment_type || 'Equipo'}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-3">
+                        <Settings className="h-4 w-4 text-slate-400 mt-0.5" />
+                        <div>
+                          <p className="text-sm font-medium text-slate-900">{order.component_name || 'Sin componente'}</p>
+                          <p className="text-xs text-slate-500">{order.action_type || 'Tipo de servicio no especificado'}</p>
                         </div>
                       </div>
 

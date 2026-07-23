@@ -47,7 +47,7 @@ export async function GET(request: Request) {
 
     query += ` ORDER BY c.created_at DESC`
 
-    const result = await db.execute({ sql: query, args })
+    const result = await db.execute({ sql: query, args: args as import('@libsql/client').InArgs })
 
     const conflicts = result.rows.map((row) => {
       let parsedConflict = {}

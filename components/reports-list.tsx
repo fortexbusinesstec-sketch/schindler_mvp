@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { FileText, Search, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,7 +19,6 @@ import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
-import { ReportViewerModal } from '@/components/reports/report-viewer-modal';
 
 interface WorkOrder {
   id: string;
@@ -45,6 +45,7 @@ interface Report {
 }
 
 export default function ReportsList({ workOrders: initial }: { workOrders: WorkOrder[] }) {
+  const router = useRouter();
   const [workOrders] = useState<WorkOrder[]>(initial);
   const [reports, setReports] = useState<Report[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -52,8 +53,6 @@ export default function ReportsList({ workOrders: initial }: { workOrders: WorkO
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reportTitle, setReportTitle] = useState('');
   const [reportNotes, setReportNotes] = useState('');
-  const [viewerOrderId, setViewerOrderId] = useState<string | null>(null);
-  const [isViewerOpen, setIsViewerOpen] = useState(false);
 
   useEffect(() => {
     fetchReports();
@@ -178,13 +177,10 @@ export default function ReportsList({ workOrders: initial }: { workOrders: WorkO
                         variant="outline"
                         size="sm"
                         className="bg-red-50 hover:bg-red-100 text-red-700 border-red-200 gap-1.5"
-                        onClick={() => {
-                          setViewerOrderId(wo.id);
-                          setIsViewerOpen(true);
-                        }}
+                        onClick={() => router.push(`/inventory/reports/${wo.id}`)}
                       >
                         <FileText className="h-4 w-4 text-red-600" />
-                        Ver / Generar Informe A4 (PDF)
+                        Generar Informe
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -227,11 +223,7 @@ export default function ReportsList({ workOrders: initial }: { workOrders: WorkO
         </DialogContent>
       </Dialog>
 
-      <ReportViewerModal
-        workOrderId={viewerOrderId}
-        isOpen={isViewerOpen}
-        onClose={() => setIsViewerOpen(false)}
-      />
+
     </>
   );
 }

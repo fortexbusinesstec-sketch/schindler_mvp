@@ -31,6 +31,8 @@ export interface ReportPdfData {
   executiveName: string
   executiveTitle: string
   executiveSignatureUrl?: string | null
+  logoUrl?: string | null
+  companyName?: string
   photos?: Array<{ id: string; url: string; category: string }>
 }
 
@@ -49,8 +51,14 @@ const styles = StyleSheet.create({
   // Header Logo Superior Derecho
   headerRow: {
     flexDirection: "row",
-    justifyContent: "flex-end",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: 15,
+  },
+  companyName: {
+    fontSize: 10,
+    fontWeight: "bold",
+    color: "#000000",
   },
   logo: {
     width: 100,
@@ -165,7 +173,7 @@ const styles = StyleSheet.create({
   // Firma Digital
   signatureBox: {
     marginTop: 20,
-    alignItems: "flex-end",
+    alignItems: "flex-start",
   },
   signatureImage: {
     width: 130,
@@ -224,9 +232,12 @@ export function ReportPdfDocument({ data }: { data: ReportPdfData }) {
           />
         </View>
 
-        {/* Logo Schindler Superior Derecho */}
+        {/* Encabezado: nombre empresa + logo */}
         <View style={styles.headerRow}>
-          <PdfImage src="/schindler-logo.png" style={styles.logo} />
+          <Text style={styles.companyName}>{data.companyName || "Ascensores Schindler del Perú S.A"}</Text>
+          {data.logoUrl ? (
+            <PdfImage src={data.logoUrl} style={styles.logo} />
+          ) : null}
         </View>
 
         {/* Bloque De / Para */}

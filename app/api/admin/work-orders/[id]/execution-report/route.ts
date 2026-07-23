@@ -19,13 +19,31 @@ export async function GET(
                    u.full_name as technician_name,
                    u.email as technician_email,
                    c.name as client_name,
+                   cc.name as cost_center_name,
+                   cc.address as cost_center_address,
                    te.description as equipment_description,
-                   e.code_sap_equipment as equipment_serial
+                   e.code_sap_equipment as equipment_serial,
+                   e.capacity_kg,
+                   e.speed_ms,
+                   e.stops,
+                   e.accesses,
+                   e.floors,
+                   e.basements,
+                   e.fabric_code,
+                   m.description as model_name,
+                   om.description as operation_mode,
+                   env.description as environment,
+                   ct.description as control_type
             FROM work_orders w
             LEFT JOIN users u ON w.assigned_technician_id = u.id
             LEFT JOIN client c ON w.client_id = c.id
+            LEFT JOIN cost_center cc ON w.cost_center_id = cc.id
             LEFT JOIN equipment e ON w.equipment_id = e.id
             LEFT JOIN type_equipment te ON e.type_equipment_id = te.id
+            LEFT JOIN model m ON e.model_id = m.id
+            LEFT JOIN operation_mode om ON e.operation_mode_id = om.id
+            LEFT JOIN environment env ON e.environment_id = env.id
+            LEFT JOIN control_type ct ON e.control_type_id = ct.id
             WHERE w.id = ?`,
       args: [id],
     })
@@ -75,9 +93,9 @@ export async function GET(
         id: r.task_id,
         title: r.title,
         responseType: r.response_type,
-        required: r.required === 1 || r.required === '1' || r.required === true,
+        required: r.required === 1 || r.required === '1',
         optionsJson: r.options_json,
-        requiresPhoto: r.requires_photo === 1 || r.requires_photo === '1' || r.requires_photo === true,
+        requiresPhoto: r.requires_photo === 1 || r.requires_photo === '1',
         photoCategory: r.photo_category,
         orderIndex: r.order_index,
         taskStatus: r.task_status,
@@ -148,7 +166,34 @@ export async function GET(
       }
     }
 
-    // 5. Obtener materiales / repuestos consumidos
+    // 5. Obtener company profile (firma por defecto)
+    const companyRes = await db.execute('SELECT admin_name, admin_title, admin_signature_url, address, phone, website FROM company_profile LIMIT 1')
+    let companyProfile: { adminName: string | null; adminTitle: string | null; adminSignatureUrl: string | null; address: string | null; phone: string | null; website: string | null } = {
+      adminName: null,
+      adminTitle: null,
+      adminSignatureUrl: null,
+      address: null,
+      phone: null,
+      website: null,
+    }
+    if (companyRes.rows.length > 0) {
+      const cp = companyRes.rows[0]
+      let sigUrl: string | null = null
+      const key = String(cp.admin_signature_url || '')
+      if (key) {
+        sigUrl = key.startsWith('http') ? key : await getPresignedGetUrl(key)
+      }
+      companyProfile = {
+        adminName: String(cp.admin_name || ''),
+        adminTitle: String(cp.admin_title || ''),
+        adminSignatureUrl: sigUrl,
+        address: String(cp.address || ''),
+        phone: String(cp.phone || ''),
+        website: String(cp.website || ''),
+      }
+    }
+
+    // 6. Obtener materiales / repuestos consumidos
     const materialsRes = await db.execute({
       sql: `SELECT m.*, c.name as component_name
             FROM work_order_materials m
@@ -191,6 +236,8 @@ export async function GET(
             notes: orderRow.location_notes,
             justification: orderRow.justification,
           },
+          costCenterName: orderRow.cost_center_name,
+          costCenterAddress: orderRow.cost_center_address,
           createdAt: orderRow.created_at,
           updatedAt: orderRow.updated_at,
         },
@@ -205,10 +252,22 @@ export async function GET(
         equipment: {
           description: orderRow.equipment_description,
           serialNumber: orderRow.equipment_serial,
+          capacityKg: orderRow.capacity_kg,
+          speedMs: orderRow.speed_ms,
+          stops: orderRow.stops,
+          accesses: orderRow.accesses,
+          floors: orderRow.floors,
+          basements: orderRow.basements,
+          fabricCode: orderRow.fabric_code,
+          modelName: orderRow.model_name,
+          operationMode: orderRow.operation_mode,
+          environment: orderRow.environment,
+          controlType: orderRow.control_type,
         },
         tasks,
         attachments,
         signature,
+        companyProfile,
         materials,
       },
     })

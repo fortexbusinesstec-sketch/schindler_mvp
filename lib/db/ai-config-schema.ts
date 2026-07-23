@@ -79,7 +79,7 @@ export async function getActiveAiSettings(client: Pick<Client, 'execute'> = db):
     apiKey: String(row.api_key || process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY || ''),
     systemPrompt: String(row.system_prompt || DEFAULT_SYSTEM_PROMPT),
     temperature: Number(row.temperature ?? 0.3),
-    isActive: row.is_active === 1 || row.is_active === '1' || row.is_active === true,
+    isActive: row.is_active === 1 || row.is_active === '1',
     updatedAt: String(row.updated_at || new Date().toISOString()),
   }
 }

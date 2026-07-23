@@ -32,7 +32,7 @@ export async function GET(request: Request) {
 
     query += ` ORDER BY scope_type ASC, scope_value ASC, priority DESC, order_index ASC, id ASC`
 
-    const result = await db.execute({ sql: query, args })
+    const result = await db.execute({ sql: query, args: args as import('@libsql/client').InArgs })
 
     const templates = result.rows.map((row) => ({
       id: row.id,
@@ -40,14 +40,14 @@ export async function GET(request: Request) {
       scopeValue: row.scope_value,
       title: row.title,
       responseType: row.response_type,
-      required: row.required === 1 || row.required === '1' || row.required === true,
+      required: row.required === 1 || row.required === '1',
       optionsJson: typeof row.options_json === 'string' ? row.options_json : '[]',
-      requiresPhoto: row.requires_photo === 1 || row.requires_photo === '1' || row.requires_photo === true,
+      requiresPhoto: row.requires_photo === 1 || row.requires_photo === '1',
       photoCategory: row.photo_category,
       orderIndex: Number(row.order_index ?? 0),
       templateVersion: Number(row.template_version ?? 1),
       priority: Number(row.priority ?? 0),
-      isActive: row.is_active === 1 || row.is_active === '1' || row.is_active === true,
+      isActive: row.is_active === 1 || row.is_active === '1',
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }))

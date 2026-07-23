@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Mail, Lock, Loader2, Eye, EyeOff, ShieldCheck, ArrowRight } from "lucide-react";
+import { Mail, Lock, Loader2, Eye, EyeOff, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { loginAction } from "./actions";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 
 export default function LoginPage() {
@@ -75,22 +76,16 @@ export default function LoginPage() {
                 transition={{ delay: 0.2, duration: 0.5 }}
                 className="mb-10 flex flex-col items-center"
               >
-                  <div className="relative group mb-6">
-                    <div className="absolute -inset-4 bg-red-500/10 rounded-full blur-xl group-hover:bg-red-500/20 transition-all duration-500 scale-0 group-hover:scale-100" />
-                    <div className="w-20 h-20 rounded-3xl bg-white border border-slate-100 shadow-sm flex items-center justify-center animate-float relative z-10">
-                      <div className="w-12 h-12 rounded-2xl bg-red-600 shadow-red-100 shadow-xl flex items-center justify-center text-white">
-                        <ShieldCheck className="h-7 w-7" />
-                      </div>
+                    <div className="relative group mb-6 animate-float">
+                      <Image
+                        src="/schindler-logo.png"
+                        alt="Schindler"
+                        width={240}
+                        height={65}
+                        priority
+                        className="object-contain"
+                      />
                     </div>
-                  </div>
-                <div className="text-center space-y-2">
-                  <h1 className="text-4xl font-black tracking-tight text-slate-900">
-                    Hola de nuevo
-                  </h1>
-                  <p className="text-slate-500 font-medium max-w-[280px] mx-auto">
-                    Accede a tu panel de control para gestionar tus operaciones.
-                  </p>
-                </div>
               </motion.div>
 
               <form onSubmit={handleSubmit} className="space-y-6">
@@ -195,7 +190,7 @@ export default function LoginPage() {
           transition={{ delay: 0.6 }}
           className="mt-8 text-center text-slate-400 text-sm font-medium"
         >
-          © {new Date().getFullYear()} Schindler Center. Todos los derechos reservados.
+          © {new Date().getFullYear()} Fortex Digital Solutions. Todos los derechos reservados.
         </motion.p>
       </motion.div>
 

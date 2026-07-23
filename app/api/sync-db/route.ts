@@ -145,6 +145,12 @@ const migrations: { table: string; column: string; definition: string }[] = [
   { table: 'work_order_attachments', column: 'category', definition: 'TEXT DEFAULT \'GENERAL\'' },
   { table: 'work_order_attachments', column: 'description', definition: 'TEXT' },
   { table: 'work_order_attachments', column: 'uploaded_at', definition: 'TEXT DEFAULT (datetime(\'now\'))' },
+
+  // reports
+  { table: 'reports', column: 'work_order_id', definition: 'TEXT NOT NULL' },
+  { table: 'reports', column: 'title', definition: 'TEXT NOT NULL' },
+  { table: 'reports', column: 'notes', definition: 'TEXT' },
+  { table: 'reports', column: 'created_at', definition: 'TEXT NOT NULL DEFAULT (datetime(\'now\'))' },
 ]
 
 const tables = [
@@ -164,6 +170,7 @@ const tables = [
   'component_tasks',
   'equipment_components',
   'company_profile',
+  'reports',
 ]
 
 async function columnExists(client: Client, table: string, column: string): Promise<boolean> {

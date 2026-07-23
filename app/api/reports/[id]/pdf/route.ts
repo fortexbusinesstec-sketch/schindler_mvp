@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { renderToBuffer } from '@react-pdf/renderer'
 import React from 'react'
+import fs from 'fs'
+import path from 'path'
 import { db } from '@/lib/db'
 import { requireAdminRequest } from '@/lib/auth/guards'
 import { ReportPdfDocument, type ReportPdfData } from '@/components/reports/pdf/report-pdf-document'
@@ -72,14 +74,31 @@ async function buildPdfResponse(id: string, overrides: Partial<ReportPdfData> = 
   const rawNotesList = responseNotesRes.rows.map((r) => String(r.notes)).filter(Boolean)
   const combinedNotes = rawNotesList.join('; ') || 'Inspección técnica de mantenimiento realizada en conformidad.'
 
-  // 4. Obtener datos de Firma de Company Profile o Terrain Signatures
+  // 4. Obtener datos de Firma, Logo y nombre de Company Profile o Terrain Signatures
   let signatureUrl: string | undefined = undefined
-  const companyRes = await db.execute('SELECT admin_name, admin_title, admin_signature_url FROM company_profile LIMIT 1')
+  let logoUrl: string | undefined = undefined
+  let companyName: string | undefined = undefined
+  const companyRes = await db.execute('SELECT company_name, logo_url, admin_name, admin_title, admin_signature_url FROM company_profile LIMIT 1')
   if (companyRes.rows.length > 0) {
     const cp = companyRes.rows[0]
-    const key = String(cp.admin_signature_url || '')
-    if (key) {
-      signatureUrl = key.startsWith('http') ? key : await getPresignedGetUrl(key)
+    companyName = String(cp.company_name || '')
+    const sigKey = String(cp.admin_signature_url || '')
+    if (sigKey) {
+      signatureUrl = sigKey.startsWith('http') ? sigKey : await getPresignedGetUrl(sigKey)
+    }
+    const logoKey = String(cp.logo_url || '')
+    if (logoKey) {
+      logoUrl = logoKey.startsWith('http') ? logoKey : await getPresignedGetUrl(logoKey)
+    }
+  }
+
+  if (!logoUrl) {
+    try {
+      const logoPath = path.join(process.cwd(), 'public', 'schindler-logo.png')
+      const logoBuffer = fs.readFileSync(logoPath)
+      logoUrl = `data:image/png;base64,${logoBuffer.toString('base64')}`
+    } catch {
+      // ignorar si no se puede leer el logo default
     }
   }
 
@@ -113,7 +132,6 @@ async function buildPdfResponse(id: string, overrides: Partial<ReportPdfData> = 
     equipmentModel: overrides.equipmentModel || String(order.equipment_model || 'Schindler'),
     capacityKg: overrides.capacityKg !== undefined ? overrides.capacityKg : (order.capacity_kg ? Number(order.capacity_kg) : 'N/A'),
     speedMs: overrides.speedMs !== undefined ? overrides.speedMs : (order.speed_ms ? Number(order.speed_ms) : 'N/A'),
-    stops: overrides.stops !== undefined ? overrides.stops : (order.stops ? Number(order.stops) : 'N/A'),
     serviceSummaryText: overrides.serviceSummaryText ||
       (order.work_order_type === 'EMERGENCY'
         ? 'Hemos realizado la atención prioritaria de emergencia debido a que este componente sirve para asegurar el funcionamiento del equipo y la movilidad segura de los clientes.'
@@ -122,6 +140,8 @@ async function buildPdfResponse(id: string, overrides: Partial<ReportPdfData> = 
     executiveName: overrides.executiveName || 'Ing. Melvin Meza',
     executiveTitle: overrides.executiveTitle || 'Ejecutivo Cuentas Clave / Supervisor',
     executiveSignatureUrl: overrides.executiveSignatureUrl || signatureUrl,
+    logoUrl: overrides.logoUrl || logoUrl,
+    companyName: overrides.companyName || companyName || 'Ascensores Schindler del Perú S.A',
     photos: overrides.photos || photos.filter((p) => Boolean(p.url)),
   }
 

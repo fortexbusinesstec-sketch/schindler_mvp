@@ -1005,7 +1005,6 @@ export default function WorkOrdersPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="REPLACEMENT">Reemplazo</SelectItem>
                       <SelectItem value="REPAIR">Reparación</SelectItem>
                       <SelectItem value="SUPPLY">Suministro</SelectItem>
                     </SelectContent>

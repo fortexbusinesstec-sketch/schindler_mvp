@@ -172,9 +172,11 @@ async function snapshotMissingTasksInTransaction(
     await seedDefaultTaskTemplates({
       execute: (statement) => transaction.execute(statement),
       batch: async (statements) => {
-        for (const statement of statements) {
-          await transaction.execute(statement)
+        const results: import('@libsql/client').ResultSet[] = []
+        for (const stmt of statements) {
+          results.push(await transaction.execute(Array.isArray(stmt) ? { sql: stmt[0], args: stmt[1] } : stmt))
         }
+        return results
       },
     })
     templates = await selectTaskTemplate({

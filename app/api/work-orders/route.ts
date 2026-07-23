@@ -144,7 +144,7 @@ function parseWorkOrderInput(value: unknown): CreateWorkOrderInput | null {
     || !copyStatus(value, input)) return null;
 
   if (input.work_order_type === 'CORRECTIVE') {
-    if (!requiredString(input.component_id) || !isOneOf(input.action_type, ['REPLACEMENT', 'REPAIR', 'SUPPLY']) || !requiredString(input.corrective_justification)) return null;
+    if (!requiredString(input.component_id) || !isOneOf(input.action_type, ['REPAIR', 'SUPPLY']) || !requiredString(input.corrective_justification)) return null;
   }
 
   if (input.work_order_type === 'EMERGENCY') {
