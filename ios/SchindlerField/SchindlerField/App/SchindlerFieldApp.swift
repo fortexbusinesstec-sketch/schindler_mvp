@@ -16,8 +16,8 @@ struct SchindlerFieldApp: App {
             .environment(appModel.auth)
             .environment(appModel)
             .modelContainer(appModel.modelContainer)
-            .preferredColorScheme(.light)
-            .tint(SchindlerTheme.brandRed)
+            .tint(SchindlerTheme.brandRedAdaptive)
+            .transition(.opacity.combined(with: .scale(scale: 0.98)))
             .onChange(of: scenePhase) { _, phase in
               appModel.handleScenePhase(phase)
             }
@@ -30,13 +30,24 @@ struct SchindlerFieldApp: App {
               appModel.handleScenePhase(scenePhase)
             }
         } else if let bootstrapError {
-          Text(bootstrapError)
-            .padding()
-            .preferredColorScheme(.light)
+          VStack(spacing: 16) {
+            Image(systemName: "exclamationmark.triangle.fill")
+              .font(.system(size: 40))
+              .foregroundStyle(SchindlerTheme.brandRed)
+            Text(bootstrapError)
+              .font(.body.weight(.medium))
+              .multilineTextAlignment(.center)
+          }
+          .padding()
         } else {
-          ProgressView("Cargando…")
-            .task { bootstrap() }
-            .preferredColorScheme(.light)
+          SplashLoadingView()
+            .task {
+              // Add brief delay for smooth branding splash presentation
+              try? await Task.sleep(for: .milliseconds(700))
+              withAnimation(.easeInOut(duration: 0.45)) {
+                bootstrap()
+              }
+            }
         }
       }
     }

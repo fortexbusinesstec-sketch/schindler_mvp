@@ -33,18 +33,27 @@ struct TodayView: View {
 
         Section {
           if prioritized.isEmpty {
-            VStack(spacing: 8) {
-              Image(systemName: "tray")
-                .font(.title2)
-                .foregroundStyle(SchindlerTheme.secondaryLabel)
-              Text("No hay órdenes descargadas")
-                .font(.body.weight(.medium))
-              Text("Desliza hacia abajo para sincronizar.")
-                .font(.subheadline)
-                .foregroundStyle(SchindlerTheme.secondaryLabel)
+            VStack(spacing: 14) {
+              ZStack {
+                Circle()
+                  .fill(SchindlerTheme.brandRed.opacity(0.1))
+                  .frame(width: 64, height: 64)
+                Image(systemName: "tray.fill")
+                  .font(.system(size: 26))
+                  .foregroundStyle(SchindlerTheme.brandRedAdaptive)
+              }
+
+              VStack(spacing: 4) {
+                Text("No hay órdenes descargadas")
+                  .font(.headline.weight(.semibold))
+                Text("Desliza hacia abajo para sincronizar tus OTs asignadas.")
+                  .font(.subheadline)
+                  .foregroundStyle(SchindlerTheme.secondaryLabel)
+                  .multilineTextAlignment(.center)
+              }
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 20)
+            .padding(.vertical, 24)
             .accessibilityElement(children: .combine)
           } else {
             ForEach(prioritized, id: \.id) { order in
@@ -82,17 +91,15 @@ private struct WorkOrderRow: View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .firstTextBaseline) {
         Text(OrderPresentation.clientName(from: order))
-          .font(emphasized ? .title3.weight(.semibold) : .headline)
+          .font(emphasized ? .title3.weight(.bold) : .headline.weight(.semibold))
           .foregroundStyle(.primary)
           .multilineTextAlignment(.leading)
         Spacer(minLength: 8)
-        Text(OrderPresentation.statusLabel(order.status))
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(statusColor)
-          .padding(.horizontal, 10)
-          .padding(.vertical, 5)
-          .background(statusColor.opacity(0.12))
-          .clipShape(Capsule())
+        StatusBadgeView(
+          title: OrderPresentation.statusLabel(order.status),
+          color: statusColor,
+          iconName: SchindlerTheme.statusIcon(for: order.status)
+        )
       }
 
       metaRow(systemImage: "calendar", text: OrderPresentation.formattedVisit(order.visitDateTime))
@@ -116,14 +123,14 @@ private struct WorkOrderRow: View {
             .foregroundStyle(.tertiary)
           Text("\(order.pendingCount) pend.")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(SchindlerTheme.brandRed)
+            .foregroundStyle(SchindlerTheme.brandRedAdaptive)
         }
       }
 
       if let local = OrderPresentation.localStatusLabel(order.localExecutionStatus) {
         Label(local, systemImage: "arrow.triangle.2.circlepath")
           .font(.caption.weight(.medium))
-          .foregroundStyle(SchindlerTheme.brandRed)
+          .foregroundStyle(SchindlerTheme.brandRedAdaptive)
       }
     }
     .padding(.vertical, 6)
@@ -140,7 +147,7 @@ private struct WorkOrderRow: View {
     } icon: {
       Image(systemName: systemImage)
         .font(.caption)
-        .foregroundStyle(SchindlerTheme.brandRed.opacity(0.85))
+        .foregroundStyle(SchindlerTheme.brandRedAdaptive.opacity(0.85))
         .frame(width: 16)
     }
     .labelStyle(.titleAndIcon)

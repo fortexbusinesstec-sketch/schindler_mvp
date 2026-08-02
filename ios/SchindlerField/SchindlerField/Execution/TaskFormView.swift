@@ -66,14 +66,14 @@ struct TaskFormView: View {
       if let message {
         Text(message)
           .font(.footnote)
-          .foregroundStyle(messageIsError ? SchindlerTheme.brandRed : .secondary)
+          .foregroundStyle(messageIsError ? SchindlerTheme.brandRedAdaptive : .secondary)
           .accessibilityLabel(message)
       }
     } header: {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
         Text("\(stepNumber).")
-          .font(.subheadline.weight(.semibold))
-          .foregroundStyle(isComplete ? Color(uiColor: .systemGreen) : SchindlerTheme.brandRed)
+          .font(.subheadline.weight(.bold))
+          .foregroundStyle(isComplete ? Color(uiColor: .systemGreen) : SchindlerTheme.brandRedAdaptive)
           .monospacedDigit()
 
         Text(task.title)
@@ -95,6 +95,9 @@ struct TaskFormView: View {
         .foregroundStyle(.secondary)
         .textCase(nil)
     }
+    .sensoryFeedback(.success, trigger: isComplete)
+    .sensoryFeedback(.impact(weight: .light), trigger: didChooseBool)
+    .animation(.smooth(duration: 0.25), value: isComplete)
     .onAppear { loadExistingIfNeeded() }
     .onChange(of: textValue) { _, _ in scheduleDebouncedSave() }
     .onChange(of: numberValue) { _, _ in scheduleDebouncedSave() }

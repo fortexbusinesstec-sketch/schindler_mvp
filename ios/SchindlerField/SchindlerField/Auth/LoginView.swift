@@ -17,11 +17,18 @@ struct LoginView: View {
           brandHeader
           credentialsCard
           if let errorMessage {
-            Text(errorMessage)
-              .font(.footnote)
-              .foregroundStyle(SchindlerTheme.brandRed)
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .accessibilityIdentifier("loginError")
+            HStack(spacing: 8) {
+              Image(systemName: "exclamationmark.circle.fill")
+              Text(errorMessage)
+            }
+            .font(.footnote)
+            .foregroundStyle(SchindlerTheme.brandRedAdaptive)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(SchindlerTheme.brandRed.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: SchindlerTheme.radiusS))
+            .accessibilityIdentifier("loginError")
+            .transition(.scale.combined(with: .opacity))
           }
 
           #if DEBUG
@@ -39,8 +46,11 @@ struct LoginView: View {
                 ProgressView()
                   .tint(.white)
               } else {
-                Text("Iniciar sesión")
-                  .font(.body.weight(.semibold))
+                HStack(spacing: 8) {
+                  Text("Iniciar sesión")
+                    .font(.body.weight(.bold))
+                  Image(systemName: "arrow.right.circle.fill")
+                }
               }
             }
             .frame(maxWidth: .infinity)
@@ -48,7 +58,8 @@ struct LoginView: View {
           }
           .buttonStyle(.borderedProminent)
           .controlSize(.large)
-          .tint(SchindlerTheme.brandRed)
+          .tint(SchindlerTheme.brandRedAdaptive)
+          .scaleEffect(isSubmitting ? 0.98 : 1.0)
           .disabled(isSubmitting || email.isEmpty || password.isEmpty)
         }
         .padding(.horizontal, 24)
@@ -56,7 +67,9 @@ struct LoginView: View {
         .padding(.bottom, 32)
       }
       .schindlerScreenBackground()
-      .navigationBarHidden(true)
+      .toolbar(.hidden, for: .navigationBar)
+      .sensoryFeedback(.error, trigger: errorMessage)
+      .animation(.smooth(duration: 0.25), value: errorMessage)
     }
   }
 

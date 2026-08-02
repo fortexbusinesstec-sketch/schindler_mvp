@@ -27,7 +27,7 @@ struct MainTabView: View {
           }
           .tag(2)
       }
-      .tint(SchindlerTheme.brandRed)
+      .tint(SchindlerTheme.brandRedAdaptive)
     }
     .background(SchindlerTheme.canvas.ignoresSafeArea())
     .toolbarBackground(.ultraThinMaterial, for: .tabBar)

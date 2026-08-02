@@ -22,7 +22,7 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		2A2AB9AE30866ED8C3C802DC /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+		2A2AB9AE30866ED8C3C802DC /* Exceptions for "SchindlerField" folder in "SchindlerField" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Auth/.gitkeep,
@@ -47,21 +47,13 @@
 		16073E91280073A55C89FDC9 /* SchindlerField */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				2A2AB9AE30866ED8C3C802DC /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
-			);
-			explicitFileTypes = {
-			};
-			explicitFolders = (
+				2A2AB9AE30866ED8C3C802DC /* Exceptions for "SchindlerField" folder in "SchindlerField" target */,
 			);
 			path = SchindlerField;
 			sourceTree = "<group>";
 		};
 		42AC7AF3F8745B0CFB54C0CC /* SchindlerFieldTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			explicitFileTypes = {
-			};
-			explicitFolders = (
-			);
 			path = SchindlerFieldTests;
 			sourceTree = "<group>";
 		};
@@ -140,8 +132,6 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
-				TargetAttributes = {
-				};
 			};
 			buildConfigurationList = FCF547C177E2AB06099F4FFD /* Build configuration list for PBXProject "SchindlerField" */;
 			developmentRegion = en;

@@ -146,11 +146,13 @@ struct WorkOrderDetailView: View {
   private var headerSection: some View {
     Section {
       LabeledContent {
-        Text(statusDisplay)
-          .font(.subheadline.weight(.semibold))
-          .foregroundStyle(SchindlerTheme.statusColor(for: order.status))
+        StatusBadgeView(
+          title: statusDisplay,
+          color: SchindlerTheme.statusColor(for: order.status),
+          iconName: SchindlerTheme.statusIcon(for: order.status)
+        )
       } label: {
-        Label("Estado", systemImage: "circle.fill")
+        Label("Estado", systemImage: "flag.fill")
       }
       LabeledContent {
         Text(OrderPresentation.formattedVisit(order.visitDateTime))
@@ -194,7 +196,7 @@ struct WorkOrderDetailView: View {
       if order.pendingCount > 0 {
         LabeledContent {
           Text("\(order.pendingCount)")
-            .foregroundStyle(SchindlerTheme.brandRed)
+            .foregroundStyle(SchindlerTheme.brandRedAdaptive)
             .fontWeight(.semibold)
         } label: {
           Label("Pendientes", systemImage: "arrow.up.circle")
@@ -213,7 +215,7 @@ struct WorkOrderDetailView: View {
       } label: {
         HStack {
           Label("Iniciar OT", systemImage: "play.circle.fill")
-            .fontWeight(.semibold)
+            .fontWeight(.bold)
           Spacer()
           if isStarting {
             ProgressView()
@@ -221,7 +223,7 @@ struct WorkOrderDetailView: View {
         }
         .frame(maxWidth: .infinity, minHeight: SchindlerTheme.minTap, alignment: .leading)
       }
-      .tint(SchindlerTheme.brandRed)
+      .tint(SchindlerTheme.brandRedAdaptive)
       .disabled(isStarting)
       .accessibilityLabel("Iniciar orden de trabajo")
     }
